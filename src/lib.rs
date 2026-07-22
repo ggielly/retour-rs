@@ -45,8 +45,8 @@
 //!
 //! ## Features
 //!
-//! - **static-detour**: Required for static detours, due to usage
-//!   of *unboxed_closures* and *tuple_trait*. The feature also enables a more
+//! - **static-detour**: Required for static detours, due to usage of
+//!   *unboxed_closures* and *tuple_trait*. The feature also enables a more
 //!   extensive test suite. *Requires nightly compiler*
 //! - **thiscall-abi**: Required for hooking functions that use the "thiscall" ABI.
 //! - **unwind-abis**: Adds support for the `*-unwind` ABI variants (e.g. `extern "C-unwind"`).
@@ -102,6 +102,40 @@
 // Re-exports
 pub use detours::*;
 pub use error::{Error, Result};
+#[cfg(feature = "static-detour")]
+/// A macro for defining static, type-safe detours.
+///
+/// This macro defines one or more [StaticDetour](./struct.StaticDetour.html)s.
+///
+/// # Syntax
+///
+/// ```ignore
+/// static_detour! {
+///   [pub] static NAME_1: [unsafe] [extern "cc"] fn([argument]...) [-> ret];
+///   [pub] static NAME_2: [unsafe] [extern "cc"] fn([argument]...) [-> ret];
+///   ...
+///   [pub] static NAME_N: [unsafe] [extern "cc"] fn([argument]...) [-> ret];
+/// }
+/// ```
+///
+/// # Example
+///
+/// ```rust
+/// # use retour_macros::static_detour;
+/// # extern crate retour;
+/// static_detour! {
+///   // The simplest detour
+///   static Foo: fn();
+///
+///   // An unsafe public detour with a different calling convention
+///   pub static PubFoo: unsafe extern "C" fn(i32) -> i32;
+///
+///   // A specific visibility modifier
+///   pub(crate) static PubSelf: unsafe extern "C" fn();
+/// }
+/// # fn main() { }
+/// ```
+pub use retour_macros::static_detour;
 pub use traits::{Function, HookableWith};
 
 #[macro_use]

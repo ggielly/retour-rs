@@ -11,6 +11,10 @@ version = "0.4.0-beta.1"
 edition = "2021"
 rust-version = "1.100.0"
 
+[workspace]
+resolver = "3"
+members = [ "retour-macros" ]
+
 # [badges]
 # azure-devops = { project = "darfink/detour-rs", pipeline = "darfink.detour-rs" }
 
@@ -20,6 +24,7 @@ once_cell = "1.21.4"
 mmap = { package = "mmap-fixed-fixed", version = "0.2.0" }
 region = "4.1.2"
 slice-pool = {package = "slice-pool2", version = "0.4.3" }
+retour-macros = { path = "retour-macros", optional = true }
 
 [dev-dependencies]
 matches = "0.1.10"
@@ -29,7 +34,7 @@ ctor = "1.0.15"
 default = []
 thiscall-abi = []
 unwind-abis = []
-static-detour = []
+static-detour = ["dep:retour-macros"]
 28-args = []
 42-args = ["28-args"]
 
