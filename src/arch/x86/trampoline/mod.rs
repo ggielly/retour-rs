@@ -163,9 +163,9 @@ impl Builder {
       );
     } else if let Some(target) = instruction.relative_branch_target() {
       return self.handle_relative_branch(instruction, instruction_bytes, target as usize);
-    } else if instruction.is_return() {
+    } else if instruction.is_return() || instruction.is_unconditional_jump() {
       // In case the operand is not placed in a branch, the function
-      // returns unconditionally (i.e it terminates here).
+      // returns or jumps indirectly without returning (i.e it terminates here).
       self.finished = !self.is_instruction_in_branch(instruction);
     }
 
@@ -323,6 +323,15 @@ mod tests {
       let hook = crate::RawDetour::new(target.cast(), dummy as *const ()).unwrap();
       let original: extern "C" fn() -> i32 = std::mem::transmute(hook.trampoline());
       assert_eq!(original(), 1);
+    });
+  }
+
+  #[test]
+  fn indirect_jmp_terminates_prolog() {
+    // jmp rax/eax; nop; nop; nop
+    with_code(&[0xFF, 0xE0, 0x90, 0x90, 0x90], |target| unsafe {
+      let trampoline = Trampoline::new(target.cast(), 5).unwrap();
+      assert_eq!(trampoline.prolog_size(), 2);
     });
   }
 
