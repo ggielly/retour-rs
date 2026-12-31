@@ -59,7 +59,11 @@ impl<T: Function> GenericDetour<T> {
   ///
   /// The caller must ensure `target` and `detour` have compatible ABIs, and
   /// that patching the target function's prolog does not violate any memory
-  /// protection constraints.
+  /// protection constraints. The target and detour code must remain mapped
+  /// while any call may execute through the detour or its trampoline. Dropping
+  /// the detour disables it and frees the trampoline, so no call may still be
+  /// executing at that point; use [`GenericDetour::leak`] to leave it
+  /// installed instead.
   pub unsafe fn new<D>(target: T, detour: D) -> Result<Self>
   where
     T: HookableWith<D>,
@@ -69,6 +73,15 @@ impl<T: Function> GenericDetour<T> {
       phantom: PhantomData,
       detour,
     })
+  }
+
+  /// Leaks the detour without disabling it or freeing its trampoline.
+  ///
+  /// The target stays redirected (if it was enabled) and the trampoline stays
+  /// callable for the rest of the process lifetime. Use this instead of
+  /// dropping the handle when calls may still be executing through it.
+  pub fn leak(self) {
+    self.detour.leak()
   }
 
   /// Enables the detour.

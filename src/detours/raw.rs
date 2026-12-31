@@ -54,9 +54,22 @@ impl RawDetour {
   ///
   /// `target` and `detour` must be valid function pointers with compatible
   /// ABIs, and patching the target function's prolog must not violate any
-  /// memory protection constraints.
+  /// memory protection constraints. The target and detour code must remain
+  /// mapped while any call may execute through the detour or its trampoline.
+  /// Dropping the detour disables it and frees the trampoline, so no call may
+  /// still be executing at that point; use [`RawDetour::leak`] to leave it
+  /// installed instead.
   pub unsafe fn new(target: *const (), detour: *const ()) -> Result<Self> {
     Detour::new(target, detour).map(RawDetour)
+  }
+
+  /// Leaks the detour without disabling it or freeing its trampoline.
+  ///
+  /// The target stays redirected (if it was enabled) and the trampoline stays
+  /// callable for the rest of the process lifetime. Use this instead of
+  /// dropping the handle when calls may still be executing through it.
+  pub fn leak(self) {
+    self.0.leak()
   }
 
   /// Enables the detour.

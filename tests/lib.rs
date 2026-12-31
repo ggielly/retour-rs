@@ -634,3 +634,34 @@ mod stacked_detours {
     Ok(())
   }
 }
+
+mod leaked_detour {
+  use retour::{GenericDetour, Result};
+
+  type FnTarget = extern "C" fn() -> i32;
+
+  #[inline(never)]
+  extern "C" fn target() -> i32 {
+    1
+  }
+
+  #[inline(never)]
+  extern "C" fn detour() -> i32 {
+    2
+  }
+
+  #[test]
+  fn leak_keeps_hook_installed_and_trampoline_alive() -> Result<()> {
+    unsafe {
+      let hook = GenericDetour::<FnTarget>::new(target, detour)?;
+      hook.enable()?;
+      let trampoline: FnTarget = std::mem::transmute(hook.trampoline());
+
+      hook.leak();
+
+      assert_eq!(target(), 2);
+      assert_eq!(trampoline(), 1);
+    }
+    Ok(())
+  }
+}

@@ -78,6 +78,14 @@ impl Detour {
     self.enabled.load(Ordering::SeqCst)
   }
 
+  /// Leaks the detour without disabling it or freeing its trampoline.
+  ///
+  /// Use this when calls may still be executing through the target or its
+  /// trampoline after the handle would otherwise be dropped.
+  pub fn leak(self) {
+    std::mem::forget(self);
+  }
+
   /// Returns a reference to the generated trampoline.
   pub fn trampoline(&self) -> &() {
     unsafe {
