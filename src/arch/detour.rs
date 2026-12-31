@@ -10,9 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// This class is never instantiated by itself, it merely exposes an API
 /// available through it's descendants.
 pub struct Detour {
-  #[allow(dead_code)]
   relay: Option<alloc::ExecutableMemory>,
-  trampoline: alloc::ExecutableMemory,
+  trampoline: Option<alloc::ExecutableMemory>,
   patcher: UnsafeCell<arch::Patcher>,
   enabled: AtomicBool,
 }
@@ -58,7 +57,7 @@ impl Detour {
         detour,
         trampoline.prolog_size(),
       )?),
-      trampoline: memory::allocate_pic(&mut pool, trampoline.emitter(), target)?,
+      trampoline: Some(memory::allocate_pic(&mut pool, trampoline.emitter(), target)?),
       enabled: AtomicBool::default(),
       relay,
     })
@@ -82,9 +81,13 @@ impl Detour {
   /// Returns a reference to the generated trampoline.
   pub fn trampoline(&self) -> &() {
     unsafe {
-      (self.trampoline.as_ptr() as *const ())
+      (self
+        .trampoline
         .as_ref()
         .expect("trampoline should not be null")
+        .as_ptr() as *const ())
+      .as_ref()
+      .expect("trampoline should not be null")
     }
   }
 
@@ -107,7 +110,7 @@ impl Detour {
     }?;
 
     // Copy either the detour or the original bytes of the function
-    (*self.patcher.get()).toggle(enabled);
+    (*self.patcher.get()).toggle(enabled)?;
     self.enabled.store(enabled, Ordering::SeqCst);
     Ok(())
   }
@@ -116,8 +119,17 @@ impl Detour {
 impl Drop for Detour {
   /// Disables the detour, if enabled.
   fn drop(&mut self) {
-    let did_succeed = unsafe { self.disable() }.is_ok();
-    debug_assert!(did_succeed);
+    if unsafe { self.disable() }.is_err() {
+      // The target was modified (or could not be restored), so a trampoline
+      // or relay may still be reachable from it. Leak them instead of freeing
+      // memory that might still be executed.
+      if let Some(relay) = self.relay.take() {
+        std::mem::forget(relay);
+      }
+      if let Some(trampoline) = self.trampoline.take() {
+        std::mem::forget(trampoline);
+      }
+    }
   }
 }
 

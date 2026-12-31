@@ -38,13 +38,21 @@ impl Patcher {
   }
 
   /// Either patches or unpatches the function.
-  pub unsafe fn toggle(&mut self, enable: bool) {
-    // Copy either the detour or the original bytes of the function
-    self.patch_area.copy_from_slice(if enable {
-      &self.detour_prolog
+  ///
+  /// Returns [`Error::TargetModified`] if the target bytes do not match the
+  /// state expected by this patcher (for example when another detour was
+  /// applied or removed on top of it).
+  pub unsafe fn toggle(&mut self, enable: bool) -> Result<()> {
+    let (expected, replacement) = if enable {
+      (&self.original_prolog, &self.detour_prolog)
     } else {
-      &self.original_prolog
-    });
+      (&self.detour_prolog, &self.original_prolog)
+    };
+    if self.patch_area[..] != expected[..] {
+      return Err(Error::TargetModified);
+    }
+    self.patch_area.copy_from_slice(replacement);
+    Ok(())
   }
 
   /// Returns the patch area for a function, consisting of a long jump and

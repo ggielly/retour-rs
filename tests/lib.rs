@@ -589,3 +589,48 @@ mod variadic_static {
     }
   }
 }
+
+mod stacked_detours {
+  use retour::{Error, GenericDetour, Result};
+
+  type FnTarget = extern "C" fn() -> i32;
+
+  #[inline(never)]
+  extern "C" fn target() -> i32 {
+    1
+  }
+
+  #[inline(never)]
+  extern "C" fn detour1() -> i32 {
+    100
+  }
+
+  #[inline(never)]
+  extern "C" fn detour2() -> i32 {
+    2
+  }
+
+  #[test]
+  fn second_hook_on_modified_target_is_rejected() -> Result<()> {
+    unsafe {
+      let first = GenericDetour::<FnTarget>::new(target, detour1)?;
+      let second = GenericDetour::<FnTarget>::new(target, detour2)?;
+
+      first.enable()?;
+      assert_eq!(target(), 100);
+
+      // The target no longer contains the bytes second captured on creation.
+      // It must not overwrite first's jump.
+      assert!(matches!(second.enable(), Err(Error::TargetModified)));
+      assert_eq!(target(), 100);
+
+      // Dropping the never-enabled hook must not touch the target.
+      drop(second);
+      assert_eq!(target(), 100);
+
+      drop(first);
+      assert_eq!(target(), 1);
+    }
+    Ok(())
+  }
+}

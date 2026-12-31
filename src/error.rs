@@ -25,6 +25,8 @@ pub enum Error {
   OutOfMemory,
   /// The address contains an instruction that prevents detouring.
   UnsupportedInstruction,
+  /// The target bytes were modified by another detour.
+  TargetModified,
   /// A memory operation failed.
   RegionFailure(region::Error),
 }
@@ -50,6 +52,7 @@ impl fmt::Display for Error {
       Error::AlreadyInitialized => write!(f, "Detour is already initialized"),
       Error::OutOfMemory => write!(f, "Cannot allocate memory"),
       Error::UnsupportedInstruction => write!(f, "Address contains an unsupported instruction"),
+      Error::TargetModified => write!(f, "Target has been modified by another detour"),
       Error::RegionFailure(ref error) => write!(f, "{}", error),
     }
   }
