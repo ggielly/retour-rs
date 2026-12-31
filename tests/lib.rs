@@ -63,6 +63,7 @@ mod generic {
     unsafe {
       let hook = GenericDetour::<FnAdd>::new(add, sub_detour)
         .expect("target or source is not usable for detouring");
+      assert!(format!("{:?}", hook).contains("0x"));
 
       assert_eq!(add(10, 5), 15);
       assert_eq!(hook.call(10, 5), 15);

@@ -150,9 +150,9 @@ impl fmt::Debug for Detour {
   fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
     write!(
       f,
-      "Detour {{ enabled: {}, trampoline: {:?} }}",
+      "Detour {{ enabled: {}, trampoline: {:p} }}",
       self.is_enabled(),
-      self.trampoline()
+      self.trampoline() as *const ()
     )
   }
 }
