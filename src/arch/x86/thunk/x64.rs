@@ -1,4 +1,5 @@
-use crate::pic::Thunkable;
+use crate::error::Error;
+use crate::pic::{Thunkable, UnsafeThunk};
 use std::mem;
 
 #[repr(C, packed)]
@@ -48,6 +49,25 @@ pub fn jmp_abs(destination: usize) -> Box<dyn Thunkable> {
 
   let slice: [u8; 14] = unsafe { mem::transmute(code) };
   Box::new(slice.to_vec())
+}
+
+/// Constructs a relative jump whose displacement is resolved when emitted.
+pub fn jmp_rel32(destination: usize) -> Box<dyn Thunkable> {
+  Box::new(unsafe {
+    UnsafeThunk::new(
+      move |source| {
+        let displacement = (destination as isize).wrapping_sub(source as isize + 5);
+        if !crate::arch::is_within_range(displacement) {
+          return Err(Error::OutOfMemory);
+        }
+        let mut bytes = [0u8; 5];
+        bytes[0] = 0xE9;
+        bytes[1..].copy_from_slice(&(displacement as u32).to_ne_bytes());
+        Ok(bytes.to_vec())
+      },
+      5,
+    )
+  })
 }
 
 #[repr(C, packed)]

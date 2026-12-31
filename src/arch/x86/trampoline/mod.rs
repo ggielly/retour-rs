@@ -130,7 +130,7 @@ impl Builder {
       // Determine whether enough bytes for the margin has been disassembled
       if self.total_bytes_disassembled >= self.margin && !self.finished {
         // Add a jump to the first instruction after the prolog
-        emitter.add_thunk(thunk::jmp(instruction.next_ip() as usize));
+        emitter.add_thunk(thunk::jmp_trampoline(instruction.next_ip() as usize));
         self.finished = true;
       }
 
@@ -401,6 +401,15 @@ mod tests {
     with_code(&bytes, |target| unsafe {
       let result = Trampoline::new(target.cast(), 5);
       assert!(matches!(result, Err(Error::UnsupportedInstruction)));
+    });
+  }
+
+  #[test]
+  fn trampoline_ends_with_rel32_jump() {
+    with_code(&[0x90; 16], |target| unsafe {
+      let trampoline = Trampoline::new(target.cast(), 5).unwrap();
+      assert_eq!(trampoline.prolog_size(), 5);
+      assert_eq!(trampoline.emitter().len(), 5 + 5);
     });
   }
 
