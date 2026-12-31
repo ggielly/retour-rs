@@ -155,7 +155,6 @@ mod util;
 mod tests {
   use super::*;
   use crate::Result;
-  use matches::assert_matches;
 
   #[test]
   fn detours_share_target() -> Result<()> {
@@ -197,6 +196,6 @@ mod tests {
     }
 
     let err = unsafe { RawDetour::new(add as *const (), add as *const ()).unwrap_err() };
-    assert_matches!(err, Error::SameAddress);
+    assert!(matches!(err, Error::SameAddress));
   }
 }

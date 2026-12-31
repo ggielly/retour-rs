@@ -14,7 +14,6 @@ mod trampoline;
 mod tests {
   use crate::error::{Error, Result};
   use crate::RawDetour;
-  use matches::assert_matches;
   use std::arch::naked_asm;
   use std::mem;
 
@@ -126,7 +125,7 @@ mod tests {
 
     let error =
       unsafe { RawDetour::new(external_loop as *const (), ret10 as *const ()) }.unwrap_err();
-    assert_matches!(error, Error::UnsupportedInstruction);
+    assert!(matches!(error, Error::UnsupportedInstruction));
   }
 
   #[test]

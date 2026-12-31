@@ -133,7 +133,6 @@ mod tests {
   use super::follow_entry_jumps;
   use crate::error::{Error, Result};
   use crate::RawDetour;
-  use matches::assert_matches;
   use region::Protection;
   use std::mem;
 
@@ -156,7 +155,10 @@ mod tests {
       }
       bytes[..2].copy_from_slice(&[0xEB, 14]);
       bytes[16..18].copy_from_slice(&[0xEB, 0xEE]);
-      assert_matches!(follow_entry_jumps(target), Err(Error::InvalidCode));
+      assert!(matches!(
+        follow_entry_jumps(target),
+        Err(Error::InvalidCode)
+      ));
 
       let unreadable = bytes.as_ptr().add(page);
       region::protect(unreadable, page, Protection::NONE)?;
