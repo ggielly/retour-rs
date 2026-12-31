@@ -23,7 +23,6 @@
 (Maintained fork of [retour-rs](https://github.com/Hpmason/retour-rs) / original
 [detour-rs](https://github.com/darfink/detour-rs))
 
-
 This is a cross-platform detour library developed in Rust. Beyond the basic
 functionality, this library handles branch redirects, RIP-relative
 instructions, hot-patching, NOP-padded functions, and allows the original
@@ -43,15 +42,11 @@ This library provides CI for these targets:
 - Linux
   * `i686-unknown-linux-gnu`
   * `x86_64-unknown-linux-gnu`
-  * `x86_64-unknown-linux-musl`
 - Windows
   * `i686-pc-windows-gnu`
   * `i686-pc-windows-msvc`
   * `x86_64-pc-windows-gnu`
   * `x86_64-pc-windows-msvc`
-- macOS
-  * ~~`i686-apple-darwin`~~
-  * `x86_64-apple-darwin`
 
 ## Installation
 
@@ -68,7 +63,7 @@ continues to work unchanged.
 
 ## Supported Versions
 This crate, with default features, will support the MSRV in `Cargo.toml`
-(currently 1.100.0). Certain features may require newer versions of the compiler,
+(currently 1.98.1). Certain features may require newer versions of the compiler,
 which will be documented here and in the docs. Any features that require the
 nightly compiler will always target the newest version.
 
