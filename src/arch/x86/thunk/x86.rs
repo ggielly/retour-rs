@@ -1,3 +1,4 @@
+use crate::error::{Error, Result};
 use crate::pic::{FixedThunk, Thunkable};
 use std::mem;
 
@@ -15,10 +16,11 @@ fn relative32(destination: usize, is_jump: bool) -> Box<dyn Thunkable> {
   Box::new(FixedThunk::<5>::new(move |source| {
     let code = JumpRel {
       opcode: if is_jump { JMP } else { CALL },
-      operand: calculate_displacement(source, destination, mem::size_of::<JumpRel>()),
+      operand: calculate_displacement(source, destination, mem::size_of::<JumpRel>())?,
     };
 
-    unsafe { mem::transmute(code) }
+    let slice: [u8; 5] = unsafe { mem::transmute(code) };
+    Ok(slice)
   }))
 }
 
@@ -50,10 +52,11 @@ pub fn jcc_rel32(destination: usize, condition: u8) -> Box<dyn Thunkable> {
     let code = JccRel {
       opcode0: 0x0F,
       opcode1: 0x80 | condition,
-      operand: calculate_displacement(source, destination, mem::size_of::<JccRel>()),
+      operand: calculate_displacement(source, destination, mem::size_of::<JccRel>())?,
     };
 
-    unsafe { mem::transmute(code) }
+    let slice: [u8; 6] = unsafe { mem::transmute(code) };
+    Ok(slice)
   }))
 }
 
@@ -71,19 +74,26 @@ pub fn jmp_rel8(displacement: i8) -> Box<dyn Thunkable> {
       operand: displacement - mem::size_of::<JumpShort>() as i8,
     };
 
-    unsafe { mem::transmute(code) }
+    let slice: [u8; 2] = unsafe { mem::transmute(code) };
+    Ok(slice)
   }))
 }
 
 /// Calculates the relative displacement for an instruction.
-fn calculate_displacement(source: usize, destination: usize, instruction_size: usize) -> u32 {
+fn calculate_displacement(
+  source: usize,
+  destination: usize,
+  instruction_size: usize,
+) -> Result<u32> {
   let displacement =
     (destination as isize).wrapping_sub(source as isize + instruction_size as isize);
 
   // Ensure that the detour can be reached with a relative jump (+/- 2GB).
-  // This only needs to be asserted on x64, since it wraps around on x86.
+  // This only needs to be checked on x64, since it wraps around on x86.
   #[cfg(target_arch = "x86_64")]
-  assert!(crate::arch::is_within_range(displacement));
+  if !crate::arch::is_within_range(displacement) {
+    return Err(Error::OutOfMemory);
+  }
 
-  displacement as u32
+  Ok(displacement as u32)
 }

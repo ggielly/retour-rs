@@ -26,7 +26,7 @@ impl Patcher {
     let original_prolog = patch_area.to_vec();
 
     Ok(Patcher {
-      detour_prolog: emitter.emit(patch_address),
+      detour_prolog: emitter.emit(patch_address)?,
       original_prolog,
       patch_area,
     })
@@ -170,5 +170,19 @@ mod tests {
     assert!(!Patcher::is_code_padding(&[0x00]));
     assert!(!Patcher::is_code_padding(&[0x90, 0x00]));
     assert!(Patcher::is_code_padding(&[0x90, 0xCC]));
+  }
+
+  #[cfg(target_arch = "x86_64")]
+  #[test]
+  fn out_of_range_detour_returns_error() -> Result<()> {
+    let mut memory = region::alloc(64, Protection::READ_WRITE_EXECUTE)?;
+    unsafe {
+      let target = memory.as_mut_ptr::<u8>();
+      slice::from_raw_parts_mut(target, 16).fill(0x90);
+      let far = (target as usize).wrapping_add(0x1_0000_0000) as *const ();
+      let result = Patcher::new(target.cast(), far, 5);
+      assert!(matches!(result, Err(Error::OutOfMemory)));
+    }
+    Ok(())
   }
 }

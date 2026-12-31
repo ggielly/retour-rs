@@ -216,16 +216,16 @@ impl Builder {
         let adjusted_displacement = instruction_address
           .wrapping_sub(offset as isize)
           .wrapping_add(displacement);
-        assert!(crate::arch::is_within_range(adjusted_displacement));
+        if !crate::arch::is_within_range(adjusted_displacement) {
+          return Err(Error::OutOfMemory);
+        }
 
-        // Note: this assert can panic while holding the memory pool lock; it
-        // is replaced by an error in a follow-up fix.
         // Write the adjusted displacement offset to the operand at the
         // location reported by the decoder (correctly handles trailing
         // immediates such as the is4 byte of vblendvps).
         let as_bytes: [u8; 4] = (adjusted_displacement as u32).to_ne_bytes();
         bytes[displacement_offset..displacement_offset + as_bytes.len()].copy_from_slice(&as_bytes);
-        bytes
+        Ok(bytes)
       },
       instruction.len(),
     )))
@@ -424,10 +424,28 @@ mod tests {
       let expected = target as u64 + 10 + 0x10;
       let trampoline = Trampoline::new(target.cast(), 10).unwrap();
       let base = (target as usize + 0x1000) as *const ();
-      let emitted = trampoline.emitter().emit(base);
+      let emitted = trampoline.emitter().emit(base).unwrap();
       let mut decoder = Decoder::with_ip(usize::BITS, &emitted, base as u64, DecoderOptions::NONE);
       let instruction = decoder.decode();
       assert_eq!(instruction.memory_displacement64(), expected);
+    });
+  }
+
+  #[cfg(target_arch = "x86_64")]
+  #[test]
+  fn out_of_range_rip_relocation_returns_error_without_poisoning_pool() {
+    let bytes = [
+      0xC4, 0xE3, 0x71, 0x4A, 0x05, 0x10, 0x00, 0x00, 0x00, 0x20, 0xC3,
+    ];
+    with_code(&bytes, |target| unsafe {
+      let trampoline = Trampoline::new(target.cast(), 10).unwrap();
+      let far = (target as usize).wrapping_add(0x1_0000_0000) as *const ();
+      assert!(matches!(
+        trampoline.emitter().emit(far),
+        Err(Error::OutOfMemory)
+      ));
+      // The global pool lock must not have been poisoned by a panic.
+      let _guard = crate::arch::memory::POOL.lock().unwrap();
     });
   }
 }

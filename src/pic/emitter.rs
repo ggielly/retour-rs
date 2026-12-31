@@ -1,4 +1,5 @@
 use super::Thunkable;
+use crate::error::{Error, Result};
 
 /// An interface for generating PIC.
 pub struct CodeEmitter {
@@ -13,21 +14,23 @@ impl CodeEmitter {
   }
 
   /// Generates code for use at the specified address.
-  pub fn emit(&self, base: *const ()) -> Vec<u8> {
+  pub fn emit(&self, base: *const ()) -> Result<Vec<u8>> {
     let mut result = Vec::with_capacity(self.len());
     let mut base = base as usize;
 
     for thunk in &self.thunks {
       // Retrieve the code for the segment
-      let code = thunk.generate(base);
-      assert_eq!(code.len(), thunk.len());
+      let code = thunk.generate(base)?;
+      if code.len() != thunk.len() {
+        return Err(Error::UnsupportedInstruction);
+      }
 
       // Advance the current EIP address
       base += thunk.len();
       result.extend(code);
     }
 
-    result
+    Ok(result)
   }
 
   /// Adds a position-independant code segment.
