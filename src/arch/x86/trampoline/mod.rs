@@ -454,7 +454,7 @@ mod tests {
         Err(Error::OutOfMemory)
       ));
       // The global pool lock must not have been poisoned by a panic.
-      let _guard = crate::arch::memory::POOL.lock().unwrap();
+      let _guard = crate::arch::memory::POOL.lock();
     });
   }
 }

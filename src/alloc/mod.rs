@@ -1,44 +1,42 @@
-use crate::error::Result;
 use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex, MutexGuard};
 
 mod proximity;
 mod search;
 
-/// A thread-safe memory pool for allocating chunks close to addresses.
-pub struct ThreadAllocator(Arc<Mutex<proximity::ProximityAllocator>>);
+pub(crate) use proximity::{Allocation, ProximityAllocator};
 
-// TODO: Decrease use of mutexes
+/// A thread-safe memory pool for allocating chunks close to addresses.
+pub struct ThreadAllocator(Mutex<ProximityAllocator>);
+
 impl ThreadAllocator {
   /// Creates a new proximity memory allocator.
   pub fn new(max_distance: usize) -> Self {
-    ThreadAllocator(Arc::new(Mutex::new(proximity::ProximityAllocator::new(
-      max_distance,
-    ))))
+    ThreadAllocator(Mutex::new(ProximityAllocator::new(max_distance)))
   }
 
-  /// Allocates read-, write- & executable memory close to `origin`.
-  pub fn allocate(&self, origin: *const (), size: usize) -> Result<ExecutableMemory> {
-    let mut allocator = self.0.lock().unwrap();
-    allocator
-      .allocate(origin, size)
-      .map(|data| ExecutableMemory {
-        allocator: self.0.clone(),
-        data,
-      })
+  /// Locks the allocator for a batch of operations.
+  pub fn lock(&self) -> MutexGuard<'_, ProximityAllocator> {
+    self.0.lock().unwrap()
   }
 }
 
 /// A handle for allocated proximity memory.
 pub struct ExecutableMemory {
-  allocator: Arc<Mutex<proximity::ProximityAllocator>>,
-  data: proximity::Allocation,
+  allocator: &'static ThreadAllocator,
+  data: Allocation,
+}
+
+impl ExecutableMemory {
+  pub(crate) fn new(allocator: &'static ThreadAllocator, data: Allocation) -> Self {
+    ExecutableMemory { allocator, data }
+  }
 }
 
 impl Drop for ExecutableMemory {
   fn drop(&mut self) {
     // Release the associated memory map (if unique)
-    self.allocator.lock().unwrap().release(&self.data);
+    self.allocator.lock().release(&self.data);
   }
 }
 
@@ -51,7 +49,7 @@ impl Deref for ExecutableMemory {
 }
 
 impl DerefMut for ExecutableMemory {
-  fn deref_mut(&mut self) -> &mut [u8] {
+  fn deref_mut(&mut self) -> &mut Self::Target {
     self.data.deref_mut()
   }
 }

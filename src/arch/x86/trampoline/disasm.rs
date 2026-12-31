@@ -184,7 +184,6 @@ mod tests {
   fn hooks_an_existing_entry_detour_and_restores_it() -> Result<()> {
     let mut bytes = crate::arch::memory::POOL
       .lock()
-      .unwrap()
       .allocate(follow_entry_jumps as *const (), 256)?;
     unsafe {
       bytes.fill(0x90);

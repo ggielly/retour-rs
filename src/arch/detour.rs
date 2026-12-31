@@ -22,8 +22,8 @@ impl Detour {
       Err(Error::SameAddress)?;
     }
 
-    // Lock this so OS operations are not performed in parallell
-    let mut pool = memory::POOL.lock().unwrap();
+    // Lock this so OS operations are not performed in parallel
+    let mut pool = memory::POOL.lock();
 
     if !util::is_executable_address(target)? || !util::is_executable_address(detour)? {
       Err(Error::NotExecutable)?;
@@ -51,19 +51,34 @@ impl Detour {
       .map(|code| code.as_ptr() as *const ())
       .unwrap_or(detour);
 
+    let patcher = match arch::Patcher::new(target, detour, trampoline.prolog_size()) {
+      Ok(patcher) => patcher,
+      Err(error) => {
+        if let Some(relay) = &relay {
+          pool.release(relay);
+        }
+        return Err(error);
+      },
+    };
+
+    let trampoline = match memory::allocate_pic(&mut pool, trampoline.emitter(), target) {
+      Ok(trampoline) => trampoline,
+      Err(error) => {
+        if let Some(relay) = &relay {
+          pool.release(relay);
+        }
+        return Err(error);
+      },
+    };
+
+    // No allocation may be dropped while the pool is locked.
+    drop(pool);
+    let allocator = memory::allocator();
     Ok(Detour {
-      patcher: UnsafeCell::new(arch::Patcher::new(
-        target,
-        detour,
-        trampoline.prolog_size(),
-      )?),
-      trampoline: Some(memory::allocate_pic(
-        &mut pool,
-        trampoline.emitter(),
-        target,
-      )?),
+      patcher: UnsafeCell::new(patcher),
+      trampoline: Some(alloc::ExecutableMemory::new(allocator, trampoline)),
       enabled: AtomicBool::default(),
-      relay,
+      relay: relay.map(|relay| alloc::ExecutableMemory::new(allocator, relay)),
     })
   }
 
@@ -105,7 +120,7 @@ impl Detour {
 
   /// Enables or disables the detour.
   unsafe fn toggle(&self, enabled: bool) -> Result<()> {
-    let _guard = memory::POOL.lock().unwrap();
+    let _guard = memory::POOL.lock();
 
     if self.enabled.load(Ordering::SeqCst) == enabled {
       return Ok(());
