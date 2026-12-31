@@ -3,8 +3,8 @@
 
 use std::{ffi::CStr, os::raw::c_void};
 
-use once_cell::sync::Lazy;
 use retour::GenericDetour;
+use std::sync::LazyLock;
 use windows::{
   core::{BOOL, PCSTR},
   Win32::{
@@ -19,7 +19,7 @@ use windows::{
 };
 type fn_LoadLibraryA = extern "system" fn(PCSTR) -> HMODULE;
 
-static hook_LoadLibraryA: Lazy<GenericDetour<fn_LoadLibraryA>> = Lazy::new(|| {
+static hook_LoadLibraryA: LazyLock<GenericDetour<fn_LoadLibraryA>> = LazyLock::new(|| {
   let library_handle = unsafe { LoadLibraryA(PCSTR(c"kernel32.dll".as_ptr() as _)) }.unwrap();
   let address = unsafe { GetProcAddress(library_handle, PCSTR(c"LoadLibraryA".as_ptr() as _)) }
     .expect("could not find 'LoadLibraryA' address");
