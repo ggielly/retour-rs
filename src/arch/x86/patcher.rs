@@ -4,7 +4,8 @@ use crate::{pic, util};
 use std::{mem, slice};
 
 pub struct Patcher {
-  patch_area: &'static mut [u8],
+  patch_area: *mut u8,
+  patch_len: usize,
   original_prolog: Vec<u8>,
   detour_prolog: Vec<u8>,
 }
@@ -19,22 +20,21 @@ impl Patcher {
   /// * `prolog_size` - The available inline space for the hook.
   pub unsafe fn new(target: *const (), detour: *const (), prolog_size: usize) -> Result<Patcher> {
     // Calculate the patch area (i.e if a short or long jump should be used)
-    let patch_area = Self::patch_area(target, prolog_size)?;
-    let emitter = Self::hook_template(detour, patch_area);
-
-    let patch_address = patch_area.as_ptr() as *const ();
-    let original_prolog = patch_area.to_vec();
+    let (patch_area, patch_len) = Self::patch_area(target, prolog_size)?;
+    let emitter = Self::hook_template(detour, patch_len);
+    let original_prolog = slice::from_raw_parts(patch_area, patch_len).to_vec();
 
     Ok(Patcher {
-      detour_prolog: emitter.emit(patch_address)?,
+      detour_prolog: emitter.emit(patch_area as *const ())?,
       original_prolog,
       patch_area,
+      patch_len,
     })
   }
 
   /// Returns the target's patch area.
   pub fn area(&self) -> &[u8] {
-    self.patch_area
+    unsafe { slice::from_raw_parts(self.patch_area, self.patch_len) }
   }
 
   /// Either patches or unpatches the function.
@@ -48,16 +48,17 @@ impl Patcher {
     } else {
       (&self.detour_prolog, &self.original_prolog)
     };
-    if self.patch_area[..] != expected[..] {
+    let patch_area = slice::from_raw_parts_mut(self.patch_area, self.patch_len);
+    if patch_area[..] != expected[..] {
       return Err(Error::TargetModified);
     }
-    self.patch_area.copy_from_slice(replacement);
+    patch_area.copy_from_slice(replacement);
     Ok(())
   }
 
   /// Returns the patch area for a function, consisting of a long jump and
   /// possibly a short jump.
-  unsafe fn patch_area(target: *const (), prolog_size: usize) -> Result<&'static mut [u8]> {
+  unsafe fn patch_area(target: *const (), prolog_size: usize) -> Result<(*mut u8, usize)> {
     let jump_rel08_size = mem::size_of::<thunk::x86::JumpShort>();
     let jump_rel32_size = mem::size_of::<thunk::x86::JumpRel>();
 
@@ -81,21 +82,18 @@ impl Patcher {
 
         // The range is from the start of the hot patch to the end of the jump
         let patch_size = jump_rel32_size + jump_rel08_size;
-        Ok(slice::from_raw_parts_mut(hot_patch as *mut u8, patch_size))
+        Ok((hot_patch as *mut u8, patch_size))
       } else {
         Err(Error::NoPatchArea)
       }
     } else {
       // The range is from the start of the function to the end of the jump
-      Ok(slice::from_raw_parts_mut(
-        target as *mut u8,
-        jump_rel32_size,
-      ))
+      Ok((target as *mut u8, jump_rel32_size))
     }
   }
 
   /// Creates a redirect code template for the targetted patch area.
-  fn hook_template(detour: *const (), patch_area: &[u8]) -> pic::CodeEmitter {
+  fn hook_template(detour: *const (), patch_len: usize) -> pic::CodeEmitter {
     let mut emitter = pic::CodeEmitter::new();
 
     // Both hot patch and normal detours use a relative long jump
@@ -103,7 +101,7 @@ impl Patcher {
 
     // The hot patch relies on a small jump to get to the long jump
     let jump_rel32_size = mem::size_of::<thunk::x86::JumpRel>();
-    let uses_hot_patch = patch_area.len() > jump_rel32_size;
+    let uses_hot_patch = patch_len > jump_rel32_size;
 
     if uses_hot_patch {
       let displacement = -(jump_rel32_size as i8);
@@ -111,7 +109,7 @@ impl Patcher {
     }
 
     // Pad leftover bytes with nops
-    while emitter.len() < patch_area.len() {
+    while emitter.len() < patch_len {
       emitter.add_thunk(thunk::x86::nop());
     }
 
