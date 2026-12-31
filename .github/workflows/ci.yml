@@ -69,6 +69,18 @@ jobs:
           version: 12.2.0 # https://github.com/egor-tensin/setup-mingw/issues/14      
       # The repository pins nightly via rust-toolchain.toml, so the stable
       # toolchain must be requested explicitly.
+      - name: Cargo Fmt
+        run: cargo fmt --all -- --check
+
+      - name: Cargo Clippy - Stable
+        run: ${{ matrix.target.rustflags }} cargo +stable clippy --target ${{ matrix.target.triple }} --all-targets -- -D warnings
+
+      - name: Cargo Clippy - Nightly All Features
+        run: ${{ matrix.target.rustflags }} cargo +nightly clippy --target ${{ matrix.target.triple }} --all-features --all-targets -- -D warnings
+
+      - name: Cargo Doc - All Features
+        run: ${{ matrix.target.rustflags }} cargo +nightly doc --target ${{ matrix.target.triple }} --all-features --no-deps
+
       - name: Cargo Check - Default Features Only
         run: ${{ matrix.target.rustflags }} cargo +stable check --target ${{ matrix.target.triple }}
 
@@ -85,4 +97,16 @@ jobs:
 
       - name: Cargo Tests - Nightly
         run: ${{ matrix.target.rustflags }} cargo +nightly test --target ${{ matrix.target.triple }} --all-features
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+
+      - name: Cargo Tests - MSRV
+        run: cargo +1.98.1 test
 
