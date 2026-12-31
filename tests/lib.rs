@@ -382,3 +382,36 @@ mod relative_ip {
     Ok(())
   }
 }
+
+#[cfg(feature = "unwind-abis")]
+mod unwind_abi {
+  use super::*;
+  use retour::GenericDetour;
+
+  type FnUnwind = extern "C-unwind" fn(i32, i32) -> i32;
+
+  #[inline(never)]
+  extern "C-unwind" fn add(x: i32, y: i32) -> i32 {
+    unsafe { std::ptr::read_volatile(&x as *const i32) + y }
+  }
+
+  #[inline(never)]
+  extern "C-unwind" fn sub(x: i32, y: i32) -> i32 {
+    unsafe { std::ptr::read_volatile(&x as *const i32) - y }
+  }
+
+  #[test]
+  fn test() -> Result<()> {
+    unsafe {
+      let hook = GenericDetour::<FnUnwind>::new(add, sub)
+        .expect("target or source is not usable for detouring");
+
+      assert_eq!(add(10, 5), 15);
+      hook.enable()?;
+      assert_eq!(add(10, 5), 5);
+      hook.disable()?;
+      assert_eq!(add(10, 5), 15);
+    }
+    Ok(())
+  }
+}

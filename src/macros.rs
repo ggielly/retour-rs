@@ -191,8 +191,27 @@ macro_rules! impl_hookable {
     #[cfg(target_arch = "x86_64")]
     impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "win64"    fn($($ty),*) -> Ret));
 
+    #[cfg(all(feature = "unwind-abis", target_arch = "x86"))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "unwind-abis")))]
+    impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "cdecl-unwind"    fn($($ty),*) -> Ret));
+    #[cfg(all(feature = "unwind-abis", target_arch = "x86"))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "unwind-abis")))]
+    impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "fastcall-unwind" fn($($ty),*) -> Ret));
+    #[cfg(all(feature = "unwind-abis", target_arch = "x86"))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "unwind-abis")))]
+    impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "stdcall-unwind"  fn($($ty),*) -> Ret));
+    #[cfg(feature = "unwind-abis")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "unwind-abis")))]
+    impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "C-unwind"        fn($($ty),*) -> Ret));
+
     #[cfg(any(docsrs, all(target_arch = "x86", feature = "thiscall-abi")))]
     impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "thiscall" fn($($ty),*) -> Ret));
+    #[cfg(all(
+      feature = "unwind-abis",
+      any(docsrs, all(target_arch = "x86", feature = "thiscall-abi"))
+    ))]
+    #[cfg_attr(docsrs, doc(cfg(feature = "unwind-abis")))]
+    impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "thiscall-unwind" fn($($ty),*) -> Ret));
   };
 
   (@impl_pair ($($nm:ident : $ty:ident),*) ($($fn_t:tt)*)) => {

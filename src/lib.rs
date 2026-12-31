@@ -49,6 +49,7 @@
 //!   of *unboxed_closures* and *tuple_trait*. The feature also enables a more
 //!   extensive test suite. *Requires nightly compiler*
 //! - **thiscall-abi**: Required for hooking functions that use the "thiscall" ABI.
+//! - **unwind-abis**: Adds support for the `*-unwind` ABI variants (e.g. `extern "C-unwind"`).
 //! - **28-args**: Allows for detouring functions up to 28 arguments (default is 14)
 //! - **42-args**: Allows for detouring functions up to 42 arguments
 //!

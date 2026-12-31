@@ -28,6 +28,7 @@ ctor = "1.0.15"
 [features]
 default = []
 thiscall-abi = []
+unwind-abis = []
 static-detour = []
 28-args = []
 42-args = ["28-args"]
