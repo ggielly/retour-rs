@@ -421,6 +421,29 @@ mod tests {
   }
 
   #[test]
+  fn mappings_track_trampoline_offsets_across_resized_thunks() {
+    // call $+5 (5 bytes, emulated with a larger sequence on x64); nop
+    let bytes = [0xE8, 0x00, 0x00, 0x00, 0x00, 0x90, 0xC3];
+    with_code(&bytes, |target| unsafe {
+      let trampoline = Trampoline::new(target.cast(), 6).unwrap();
+      let mappings = trampoline.mappings();
+      assert_eq!(mappings.len(), 2);
+      assert_eq!(mappings[0].original_offset, 0);
+      assert_eq!(mappings[0].trampoline_offset, 0);
+      assert!(mappings[0].is_call);
+      assert_eq!(mappings[1].original_offset, 5);
+      assert_eq!(mappings[1].len, 1);
+      assert!(!mappings[1].is_call);
+
+      let emitted = trampoline.emitter().emit(target.cast()).unwrap();
+      // The NOP must be at the recorded trampoline offset, even when the
+      // preceding call thunk is longer than the original instruction.
+      assert_eq!(emitted[mappings[1].trampoline_offset], 0x90);
+      assert!(mappings[1].trampoline_offset >= 5);
+    });
+  }
+
+  #[test]
   fn trampoline_ends_with_rel32_jump() {
     with_code(&[0x90; 16], |target| unsafe {
       let trampoline = Trampoline::new(target.cast(), 5).unwrap();

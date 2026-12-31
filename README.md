@@ -28,10 +28,10 @@ functionality, this library handles branch redirects, RIP-relative
 instructions, hot-patching, NOP-padded functions, and allows the original
 function to be called using a trampoline whilst hooked.
 
-This is one of few **cross-platform** detour libraries that exists, and to
-maintain this feature, not all desired functionality can be supported due to
-lack of cross-platform APIs. Therefore [EIP relocation](#appendix) is not
-supported.
+This is one of few **cross-platform** detour libraries that exists. It suspends
+other threads and [relocates instruction pointers](#appendix) while patching,
+so hooks can be enabled safely while other threads are running. Batching hooks
+all-or-nothing is available through the `Transaction` API.
 
 **NOTE**: All features work on stable Rust. The `c-variadic` feature for hooking C variadic functions (e.g. `printf`) requires Rust 1.99 or newer.
 
@@ -145,11 +145,19 @@ This crate provides the ability to hook functions in other applications, but doe
 
 - *EIP relocation*
 
-  *Should be performed whenever a function's prolog instructions
-  are being executed, simultaneously as the function itself is being
-  detoured. This is done by halting all affected threads, copying the affected
-  instructions and appending a `JMP` to return to the function. This is
-  barely ever an issue, and never in single-threaded environments, but YMMV.*
+  *Enabling or disabling a detour suspends the other threads of the process and
+  relocates any instruction pointer that falls inside the overwritten prologue
+  to the corresponding instruction in the trampoline (an instruction pointer at
+  the patch start resumes into the new jump). This is implemented on Windows,
+  Linux (x86/x86-64) and macOS x86-64. An instruction pointer in the middle of
+  a replaced instruction, or a prologue containing a call whose return address
+  falls inside the patched bytes, is reported as `UnsupportedInstruction`
+  without modifying the target. Saved contexts other than the suspended
+  thread's active instruction pointer, and internal jumps back into the
+  overwritten prologue, remain unsupported. On Linux a thread blocking the
+  realtime signal used for suspension fails the operation with
+  `ThreadOperationFailed` after a timeout. Batch changes are all-or-nothing
+  with `Transaction::new().enable(..).commit()` and `enable_all`/`disable_all`.*
 
 - *NOP-padding*
   ```c

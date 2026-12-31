@@ -1,8 +1,9 @@
 use super::ThreadPatch;
 use crate::error::Result;
 
-// shortcut: thread suspension is only implemented on Windows; on other
-// platforms transactions apply patches without suspending other threads.
+// shortcut: thread suspension and relocation are only implemented on
+// Windows, Linux and macOS x86-64; other platforms apply patches without
+// suspending other threads. Add a backend before relying on relocation there.
 pub(crate) struct SuspendedThreads;
 
 impl SuspendedThreads {

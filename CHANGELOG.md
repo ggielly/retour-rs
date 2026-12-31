@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without freeing its trampoline.
 - `Error::TargetModified`, `Error` is now `#[non_exhaustive]`.
 - `Debug` for detours now prints the trampoline address.
+- Thread suspension and instruction-pointer relocation while enabling or
+  disabling detours on Windows, Linux (x86/x86-64) and macOS x86-64, including
+  a `Transaction` API for all-or-nothing batch toggles and `enable_all` /
+  `disable_all`. Prologues with a call returning into patched bytes and
+  threads stopped at non-instruction offsets are rejected without modifying
+  the target.
+- `Error::ThreadOperationFailed` for suspension, resume or relocation failures.
+- Symbol resolution helpers (`resolve_symbol`, `code_from_pointer`,
+  `RawDetour::new_api`) and a global hook registry (`enable_all`, `disable_all`).
 - CI checks for rustfmt, clippy (stable/nightly), docs, all features on stable
   and the MSRV; `DOCS_RS` environment check.
 

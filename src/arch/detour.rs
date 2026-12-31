@@ -159,11 +159,19 @@ impl Detour {
   }
 
   /// Enables the detour.
+  ///
+  /// Other threads are suspended, any instruction pointer inside the patched
+  /// prologue is relocated to the trampoline, and then the patch is written
+  /// before resuming them. This is equivalent to committing a single-hook
+  /// [`Transaction`](crate::Transaction).
   pub unsafe fn enable(&self) -> Result<()> {
     self.toggle(true)
   }
 
   /// Disables the detour.
+  ///
+  /// Other threads are suspended while the original prologue is restored; the
+  /// trampoline remains allocated once the detour has been enabled.
   pub unsafe fn disable(&self) -> Result<()> {
     self.toggle(false)
   }

@@ -95,8 +95,9 @@ pub(crate) fn relocated_ip(patches: &[ThreadPatch], ip: usize) -> Result<Option<
 /// system calls or holding excluded states may delay or prevent it, in which
 /// case `commit` returns `Error::ThreadOperationFailed` without patching.
 /// Saved contexts outside the suspended thread's active instruction pointer
-/// are not covered, and a prologue containing a call that returns into the
-/// patched bytes is rejected.
+/// and internal jumps back into the overwritten prologue are not covered, and
+/// a prologue containing a call that returns into the patched bytes is
+/// rejected.
 pub struct Transaction<'a> {
   hooks: Vec<(&'a dyn Transactional, bool)>,
 }
