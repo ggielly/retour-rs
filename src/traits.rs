@@ -15,6 +15,9 @@ pub unsafe trait Function: Sized + Copy + Sync + 'static {
   /// The argument types as a tuple.
   type Arguments<'a>;
 
+  /// The closure object type callable with this function's signature.
+  type Closure: ?Sized;
+
   /// The return type.
   type Output;
 
@@ -27,6 +30,14 @@ pub unsafe trait Function: Sized + Copy + Sync + 'static {
 
   /// Returns an untyped pointer for this function.
   fn to_ptr(&self) -> *const ();
+}
+
+/// Converts a closure into the type-erased closure object expected by a
+/// [`Function`] type.
+pub trait IntoClosure<T: Function> {
+  /// Erases the closure into `T::Closure`.
+  #[doc(hidden)]
+  fn into_closure(self) -> Box<T::Closure>;
 }
 
 /// Trait indicating that `Self` can be detoured by the given function `D`.

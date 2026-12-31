@@ -33,7 +33,7 @@ maintain this feature, not all desired functionality can be supported due to
 lack of cross-platform APIs. Therefore [EIP relocation](#appendix) is not
 supported.
 
-**NOTE**: Nightly is currently required for `static_detour!` and is enabled with the `static-detour` feature flag. C variadic functions (e.g. `printf`) can be hooked with the `c-variadic` feature on stable Rust.
+**NOTE**: All features work on stable Rust. The `c-variadic` feature for hooking C variadic functions (e.g. `printf`) requires Rust 1.99 or newer.
 
 ## Platforms
 
@@ -54,7 +54,6 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-# `static-detour` feature requires nightly
 retour-ng = { version = "0.4.0-beta.1", features = ["static-detour"] }
 ```
 
@@ -64,12 +63,10 @@ continues to work unchanged.
 ## Supported Versions
 This crate, with default features, will support the MSRV in `Cargo.toml`
 (currently 1.98.1). Certain features may require newer versions of the compiler,
-which will be documented here and in the docs. Any features that require the
-nightly compiler will always target the newest version.
+which will be documented here and in the docs.
 
 Feature versions:
-- `static-detour`: nightly
-- `c-variadic`: stable (Rust 1.99 or newer)
+- `c-variadic`: Rust 1.99 or newer
 
 ## Example
 
@@ -120,10 +117,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 - A Windows API hooking example is available [here](./examples/messageboxw_detour.rs); build it by running:
 ```
-$ cargo +nightly build --features="static-detour" --example messageboxw_detour
+$ cargo build --features="static-detour" --example messageboxw_detour
 ```
 
-- A non-nightly example using GenericDetour can be found [here](./examples/kernel32_detour.rs); build it by running:
+- A simpler example using GenericDetour can be found [here](./examples/kernel32_detour.rs); build it by running:
 ```
 $ cargo build --example kernel32_detour
 ```

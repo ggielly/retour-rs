@@ -101,10 +101,31 @@ fn impl_hookable() {
 
           let fn_type = quote! { #safety extern #abi fn(#(#args,)* #vlist_syntax) -> Ret };
 
+          let closure_args = if is_variadic {
+            if args.is_empty() {
+              quote! { std::ffi::VaList<'a> }
+            } else {
+              quote! { #(#args),*, std::ffi::VaList<'a> }
+            }
+          } else {
+            quote! { #(#args),* }
+          };
+          let closure_type = if is_variadic {
+            quote! { dyn for<'a> Fn(#closure_args) -> Ret + Send + Sync + 'static }
+          } else {
+            quote! { dyn Fn(#closure_args) -> Ret + Send + Sync + 'static }
+          };
+          let closure_bound = if is_variadic {
+            quote! { for<'a> Fn(#closure_args) -> Ret + Send + Sync + 'static }
+          } else {
+            quote! { Fn(#closure_args) -> Ret + Send + Sync + 'static }
+          };
+
           // Function trait implementation
           tokens.push(quote! {
             unsafe #impl_generic Function for #fn_type {
               type Arguments<'a> = (#(#args,)* #vlist_arg);
+              type Closure = #closure_type;
               type Output = Ret;
 
               unsafe fn from_ptr(ptr: *const ()) -> Self {
@@ -113,6 +134,18 @@ fn impl_hookable() {
 
               fn to_ptr(&self) -> *const () {
                 *self as *const ()
+              }
+            }
+          });
+
+          // Closure erasure for StaticDetour
+          tokens.push(quote! {
+            impl<Ret: 'static, #(#args: 'static,)* D> IntoClosure<#fn_type> for D
+            where
+              D: #closure_bound,
+            {
+              fn into_closure(self) -> Box<<#fn_type as Function>::Closure> {
+                Box::new(self)
               }
             }
           });

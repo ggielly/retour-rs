@@ -1,6 +1,5 @@
 #![recursion_limit = "1024"]
 #![cfg_attr(docsrs, feature(doc_cfg))]
-#![cfg_attr(feature = "static-detour", feature(unboxed_closures, tuple_trait))]
 
 //! A cross-platform detour library written in Rust.
 //!
@@ -40,14 +39,12 @@
 //! ## Supported Versions
 //! This crate, with default features, will support the MSRV in `Cargo.toml`
 //! (currently 1.98.1). Certain features may require newer versions of the
-//! compiler, which will be documented here and in the docs. Any features
-//! that require the nightly compiler will always target the newest version.
+//! compiler, which will be documented here and in the docs.
 //!
 //! ## Features
 //!
-//! - **static-detour**: Required for static detours, due to usage of
-//!   *unboxed_closures* and *tuple_trait*. The feature also enables a more
-//!   extensive test suite. *Requires nightly compiler*
+//! - **static-detour**: Required for static detours. The feature also enables a
+//!   more extensive test suite.
 //! - **thiscall-abi**: Required for hooking functions that use the "thiscall"
 //!   ABI.
 //! - **unwind-abis**: Adds support for the `*-unwind` ABI variants (e.g.
@@ -141,7 +138,7 @@ extern crate self as retour;
 /// # fn main() { }
 /// ```
 pub use retour_macros::static_detour;
-pub use traits::{Function, HookableWith};
+pub use traits::{Function, HookableWith, IntoClosure};
 
 // Modules
 mod alloc;

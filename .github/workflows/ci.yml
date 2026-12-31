@@ -72,8 +72,8 @@ jobs:
       - name: Cargo Fmt
         run: cargo fmt --all -- --check
 
-      - name: Cargo Clippy - Stable
-        run: ${{ matrix.target.rustflags }} cargo +stable clippy --target ${{ matrix.target.triple }} --all-targets -- -D warnings
+      - name: Cargo Clippy - Stable All Features
+        run: ${{ matrix.target.rustflags }} cargo +stable clippy --target ${{ matrix.target.triple }} --all-features --all-targets -- -D warnings
 
       - name: Cargo Clippy - Nightly All Features
         run: ${{ matrix.target.rustflags }} cargo +nightly clippy --target ${{ matrix.target.triple }} --all-features --all-targets -- -D warnings
@@ -94,6 +94,9 @@ jobs:
 
       - name: Cargo Tests - Stable
         run: ${{ matrix.target.rustflags }} cargo +stable test --target ${{ matrix.target.triple }}
+
+      - name: Cargo Tests - Stable All Features
+        run: ${{ matrix.target.rustflags }} cargo +stable test --target ${{ matrix.target.triple }} --all-features
 
       - name: Cargo Tests - Nightly
         run: ${{ matrix.target.rustflags }} cargo +nightly test --target ${{ matrix.target.triple }} --all-features

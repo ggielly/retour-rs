@@ -1,6 +1,5 @@
 use crate::error::{Error, Result};
-use crate::{Function, GenericDetour};
-use std::marker::Tuple;
+use crate::{Function, GenericDetour, IntoClosure};
 use std::sync::atomic::{AtomicPtr, Ordering};
 use std::{mem, ptr};
 
@@ -63,8 +62,7 @@ use std::{mem, ptr};
 /// }
 /// ```
 pub struct StaticDetour<T: Function> {
-  #[allow(clippy::type_complexity)]
-  closure: AtomicPtr<Box<dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync>>,
+  closure: AtomicPtr<Box<T::Closure>>,
   detour: AtomicPtr<GenericDetour<T>>,
   ffi: T,
 }
@@ -127,8 +125,7 @@ impl<T: Function> StaticDetour<T> {
   /// memory protection constraints.
   pub unsafe fn initialize<D>(&self, target: T, closure: D) -> Result<&Self>
   where
-    D: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync + 'static,
-    for<'a> <T as Function>::Arguments<'a>: Tuple,
+    D: IntoClosure<T> + Send + Sync + 'static,
   {
     let mut detour = Box::new(GenericDetour::new(target, self.ffi)?);
     if self
@@ -204,12 +201,12 @@ impl<T: Function> StaticDetour<T> {
   /// returns, so freeing it here would cause a use-after-free.
   pub fn set_detour<C>(&self, closure: C)
   where
-    C: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync + 'static,
-    for<'a> <T as Function>::Arguments<'a>: Tuple,
+    C: IntoClosure<T> + Send + Sync + 'static,
   {
-    let previous = self
-      .closure
-      .swap(Box::into_raw(Box::new(Box::new(closure))), Ordering::SeqCst);
+    let previous = self.closure.swap(
+      Box::into_raw(Box::new(closure.into_closure())),
+      Ordering::SeqCst,
+    );
     // The previous closure may still be executing on this or another thread;
     // leaking it is the only safe option without hazard pointers / epochs.
     let _ = previous;
@@ -226,10 +223,7 @@ impl<T: Function> StaticDetour<T> {
 
   /// Returns a transient reference to the active detour.
   #[doc(hidden)]
-  pub fn __detour(&self) -> &(dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync)
-  where
-    for<'a> <T as Function>::Arguments<'a>: Tuple,
-  {
+  pub fn __detour(&self) -> &T::Closure {
     // TODO: This is not 100% thread-safe in case the thread is stopped
     unsafe { self.closure.load(Ordering::SeqCst).as_ref() }
       .ok_or(Error::NotInitialized)
