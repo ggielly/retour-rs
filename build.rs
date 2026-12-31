@@ -10,7 +10,8 @@ const MAX_ARG_COUNT: usize = 42;
 
 fn impl_hookable() {
   let abis = [
-    "C", "Rust", "system", "cdecl", "fastcall", "stdcall", "win64", "thiscall",
+    "C", "Rust", "system", "cdecl", "fastcall", "stdcall", "win64", "thiscall", "C-unwind",
+    "cdecl-unwind", "fastcall-unwind", "stdcall-unwind", "thiscall-unwind",
   ];
 
   let (args, names) = (0..MAX_ARG_COUNT)
@@ -51,6 +52,20 @@ fn impl_hookable() {
         },
         "thiscall" => quote! {
           #feats
+          #[cfg(any(docsrs, all(target_arch = "x86", feature = "thiscall-abi")))]
+        },
+        "cdecl-unwind" | "fastcall-unwind" | "stdcall-unwind" => quote! {
+          #feats
+          #[cfg(feature = "unwind-abis")]
+          #[cfg(target_arch = "x86")]
+        },
+        "C-unwind" => quote! {
+          #feats
+          #[cfg(feature = "unwind-abis")]
+        },
+        "thiscall-unwind" => quote! {
+          #feats
+          #[cfg(feature = "unwind-abis")]
           #[cfg(any(docsrs, all(target_arch = "x86", feature = "thiscall-abi")))]
         },
         _ => feats,
