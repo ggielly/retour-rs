@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.4.0-beta.1 (2026-12-31)
 
+### Added
+- Package renamed to `retour-ng` for publication; the library target remains
+  `retour`, so existing `use retour::…` code keeps working.
+- `c-variadic` feature for hooking C variadic functions (e.g. `printf`), with
+  `GenericDetour::call_fn()` / `StaticDetour::call_fn()` and variadic
+  `static_detour!` support. Works on stable Rust 1.99+.
+- Macro rework (upstream PR #79): `static_detour!` is now a proc macro from
+  `retour-macros` and the `Function`/`HookableWith` impls are generated at
+  build time. The generated code only covers enabled features and the current
+  target.
+- `unwind-abis` feature with the `*-unwind` ABI variants (upstream PR #64).
+- `printf_detour` example; `cat_detour` example restored.
+- Crate path is resolved with `proc-macro-crate`, so renamed dependencies work.
+
 ### Changed
 - Fork metadata and repository links updated to `ggielly/retour-rs`.
 - MSRV raised to 1.100.0, edition 2021.

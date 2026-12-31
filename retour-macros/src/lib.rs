@@ -4,17 +4,17 @@ use quote::{format_ident, quote, ToTokens};
 use syn::{parse_macro_input, parse::Parse, Attribute, Ident, Token, TypeFnPtr, Visibility};
 
 fn retour_crate() -> proc_macro2::TokenStream {
-  match crate_name("retour") {
-    // Also covers integration tests/doctests of the retour package itself,
-    // where `::retour` is available and `extern crate self as retour` is set
-    // inside the library.
-    Ok(FoundCrate::Itself) => quote!(::retour),
-    Ok(FoundCrate::Name(name)) => {
-      let ident = Ident::new(&name, proc_macro2::Span::call_site());
-      quote!(::#ident)
-    }
-    Err(_) => quote!(::retour),
-  }
+  let name = match crate_name("retour-ng").or_else(|_| crate_name("retour")) {
+    // The library target is named `retour` and the library contains
+    // `extern crate self as retour`, so `::retour` also works in
+    // tests/doctests and keeps `use retour::...` working downstream.
+    Ok(FoundCrate::Itself) => "retour".to_owned(),
+    Ok(FoundCrate::Name(name)) if name == "retour_ng" || name == "retour" => "retour".to_owned(),
+    Ok(FoundCrate::Name(name)) => name,
+    Err(_) => "retour".to_owned(),
+  };
+  let ident = Ident::new(&name, proc_macro2::Span::call_site());
+  quote!(::#ident)
 }
 
 #[proc_macro]

@@ -1,6 +1,6 @@
 <div align="center">
 
-# `retour` (a `detour` Fork)
+# `retour-ng` (a `retour` Fork)
 
 [![Crates.io][crates-badge]][crates-url]
 [![docs.rs][docs-badge]][docs-url]
@@ -8,13 +8,13 @@
 [![Cargo Check/Tests][actions-badge]][actions-url]
 </div>
 
-[crates-badge]: https://img.shields.io/crates/v/retour.svg
-[crates-url]: https://crates.io/crates/retour
+[crates-badge]: https://img.shields.io/crates/v/retour-ng.svg
+[crates-url]: https://crates.io/crates/retour-ng
 
-[docs-badge]: https://docs.rs/retour/badge.svg
-[docs-url]: https://docs.rs/retour
+[docs-badge]: https://docs.rs/retour-ng/badge.svg
+[docs-url]: https://docs.rs/retour-ng
 
-[license-badge]: https://img.shields.io/crates/l/retour
+[license-badge]: https://img.shields.io/crates/l/retour-ng
 [license-url]: ./LICENSE
 
 [actions-badge]: https://github.com/ggielly/retour-rs/actions/workflows/ci.yml/badge.svg
@@ -60,8 +60,11 @@ Add this to your `Cargo.toml`:
 ```toml
 [dependencies]
 # `static-detour` feature requires nightly
-retour = { version = "0.4.0-beta.1", features = ["static-detour"] }
+retour-ng = { version = "0.4.0-beta.1", features = ["static-detour"] }
 ```
+
+The library target is still named `retour`, so existing `use retour::…` code
+continues to work unchanged.
 
 ## Supported Versions
 This crate, with default features, will support the MSRV in `Cargo.toml`

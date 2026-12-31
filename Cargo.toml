@@ -1,15 +1,18 @@
 [package]
 authors = ["Guillaume Gielly <retour-rs@gielly.fr>", "Mason Ginter <mason@dagint.com>", "Elliott Linder <elliott.darfink@gmail.com>"]
 description = "A cross-platform detour/retour library written in Rust"
-documentation = "https://docs.rs/retour"
+documentation = "https://docs.rs/retour-ng"
 keywords = ["detour", "hook", "function", "api", "redirect"]
 license = "BSD-2-Clause"
-name = "retour"
+name = "retour-ng"
 readme = "README.md"
 repository = "https://github.com/ggielly/retour-rs"
 version = "0.4.0-beta.1"
 edition = "2021"
 rust-version = "1.100.0"
+
+[lib]
+name = "retour"
 
 [workspace]
 resolver = "3"
