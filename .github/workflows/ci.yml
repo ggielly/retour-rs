@@ -75,6 +75,11 @@ jobs:
       - name: Cargo Check - All Features
         run: ${{ matrix.target.rustflags }} cargo +nightly check --target ${{ matrix.target.triple }} --all-features
 
+      - name: Cargo Check - Docs.rs Environment
+        env:
+          DOCS_RS: "1"
+        run: ${{ matrix.target.rustflags }} cargo +nightly check --target ${{ matrix.target.triple }} --all-features
+
       - name: Cargo Tests - Stable
         run: ${{ matrix.target.rustflags }} cargo +stable test --target ${{ matrix.target.triple }}
 

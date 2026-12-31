@@ -11,7 +11,6 @@ fn main() {
     "CARGO_FEATURE_UNWIND_ABIS",
     "CARGO_FEATURE_C_VARIADIC",
     "CARGO_CFG_TARGET_ARCH",
-    "DOCS_RS",
   ] {
     println!("cargo:rerun-if-env-changed={var}");
   }
@@ -26,7 +25,6 @@ fn env_flag(name: &str) -> bool {
 
 fn impl_hookable() {
   let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-  let docsrs = env_flag("DOCS_RS");
   let max_args = if env_flag("CARGO_FEATURE_42_ARGS") {
     42
   } else if env_flag("CARGO_FEATURE_28_ARGS") {
@@ -46,7 +44,7 @@ fn impl_hookable() {
   if is_x86 {
     abis.extend(["cdecl", "fastcall", "stdcall"]);
   }
-  if thiscall && (is_x86 || docsrs) {
+  if thiscall && is_x86 {
     abis.push("thiscall");
   }
   if is_x86_64 {
@@ -57,7 +55,7 @@ fn impl_hookable() {
     if is_x86 {
       abis.extend(["cdecl-unwind", "fastcall-unwind", "stdcall-unwind"]);
     }
-    if thiscall && (is_x86 || docsrs) {
+    if thiscall && is_x86 {
       abis.push("thiscall-unwind");
     }
   }
