@@ -38,7 +38,7 @@ use crate::error::Result;
 /// # }
 /// ```
 #[derive(Debug)]
-pub struct RawDetour(Detour);
+pub struct RawDetour(Box<Detour>);
 
 // TODO: stop all threads in target during patch?
 impl RawDetour {
@@ -60,7 +60,11 @@ impl RawDetour {
   /// still be executing at that point; use [`RawDetour::leak`] to leave it
   /// installed instead.
   pub unsafe fn new(target: *const (), detour: *const ()) -> Result<Self> {
-    Detour::new(target, detour).map(RawDetour)
+    Detour::new(target, detour).map(|detour| {
+      let detour = Box::new(detour);
+      crate::hooks::register(&*detour as *const Detour as usize);
+      RawDetour(detour)
+    })
   }
 
   /// Resolves an exported function by module and symbol name and hooks it.

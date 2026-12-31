@@ -225,6 +225,7 @@ impl Detour {
 impl Drop for Detour {
   /// Disables the detour, if enabled.
   fn drop(&mut self) {
+    crate::hooks::unregister(self as *const Detour as usize);
     let restored = unsafe { self.disable() }.is_ok();
     if !restored || self.pinned.load(Ordering::SeqCst) {
       // A thread may still be inside (or may return to) the trampoline, and

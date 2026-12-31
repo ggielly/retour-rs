@@ -105,7 +105,7 @@
 pub use detours::*;
 pub use error::{Error, Result};
 pub use symbol::resolve_symbol;
-pub use transaction::{Transaction, Transactional};
+pub use transaction::{disable_all, enable_all, Transaction, Transactional};
 extern crate self as retour;
 #[cfg(feature = "static-detour")]
 /// A macro for defining static, type-safe detours.
@@ -147,6 +147,7 @@ mod alloc;
 mod arch;
 mod detours;
 mod error;
+mod hooks;
 mod pic;
 mod symbol;
 mod traits;

@@ -48,7 +48,7 @@ use std::marker::PhantomData;
 #[derive(Debug)]
 pub struct GenericDetour<T: Function> {
   phantom: PhantomData<T>,
-  detour: Detour,
+  detour: Box<Detour>,
 }
 
 impl<T: Function> GenericDetour<T> {
@@ -69,9 +69,13 @@ impl<T: Function> GenericDetour<T> {
     T: HookableWith<D>,
     D: Function,
   {
-    Detour::new(target.to_ptr(), detour.to_ptr()).map(|detour| GenericDetour {
-      phantom: PhantomData,
-      detour,
+    Detour::new(target.to_ptr(), detour.to_ptr()).map(|detour| {
+      let detour = Box::new(detour);
+      crate::hooks::register(&*detour as *const Detour as usize);
+      GenericDetour {
+        phantom: PhantomData,
+        detour,
+      }
     })
   }
 

@@ -127,8 +127,6 @@ impl<'a> Transaction<'a> {
   /// commits and that no code outside the target prolog depends on the
   /// patched bytes while they are rewritten.
   pub unsafe fn commit(self) -> Result<()> {
-    let _pool = POOL.lock();
-
     let mut detours: Vec<(&Detour, bool)> = Vec::new();
     for (hook, enabled) in self.hooks {
       let ptr = hook.__retour_detour_ptr()?;
@@ -142,103 +140,7 @@ impl<'a> Transaction<'a> {
       }
       detours.push((detour, enabled));
     }
-
-    detours.retain(|(detour, enabled)| detour.is_enabled() != *enabled);
-    if detours.is_empty() {
-      return Ok(());
-    }
-
-    let mut patches: Vec<(&Detour, PreparedToggle)> = Vec::with_capacity(detours.len());
-    for (detour, enabled) in detours {
-      let prepared = detour.prepare_toggle(enabled)?;
-      for (_, existing) in &patches {
-        if ranges_overlap(
-          existing.area_ptr as usize,
-          existing.area_len,
-          prepared.area_ptr as usize,
-          prepared.area_len,
-        ) {
-          return Err(Error::TargetModified);
-        }
-      }
-      patches.push((detour, prepared));
-    }
-
-    let thread_patches: Vec<ThreadPatch<'_>> = patches
-      .iter()
-      .filter(|(_, patch)| patch.enabled)
-      .map(|(_, patch)| ThreadPatch {
-        area_start: patch.area_ptr as usize,
-        area_end: patch.area_ptr as usize + patch.area_len,
-        target: patch.target,
-        overwrite_len: patch.overwrite_len,
-        trampoline_base: patch.trampoline_base,
-        mappings: &patch.mappings,
-      })
-      .collect();
-
-    // Make all affected pages writable before stopping any thread.
-    let mut ranges: Vec<Range<usize>> = patches
-      .iter()
-      .map(|(_, patch)| {
-        let page = region::page::size();
-        let start = (patch.area_ptr as usize) & !(page - 1);
-        let end = (patch.area_ptr as usize + patch.area_len + page - 1) & !(page - 1);
-        start..end
-      })
-      .collect();
-    ranges.sort_by_key(|range| range.start);
-    let mut merged: Vec<Range<usize>> = Vec::new();
-    for range in ranges {
-      if let Some(last) = merged.last_mut() {
-        if range.start <= last.end {
-          last.end = last.end.max(range.end);
-          continue;
-        }
-      }
-      merged.push(range);
-    }
-    let mut guards = Vec::with_capacity(merged.len());
-    for range in merged {
-      guards.push(region::protect_with_handle(
-        range.start as *const u8,
-        range.end - range.start,
-        region::Protection::READ_WRITE_EXECUTE,
-      )?);
-    }
-
-    let mut suspended = os::SuspendedThreads::suspend()?;
-
-    // Re-validate while other threads cannot modify the target.
-    for (_, patch) in &patches {
-      let current = std::slice::from_raw_parts(patch.area_ptr, patch.area_len);
-      if current != patch.expected.as_slice() {
-        let _ = suspended.resume();
-        return Err(Error::TargetModified);
-      }
-    }
-
-    if let Err(error) = suspended.relocate(&thread_patches) {
-      let _ = suspended.resume();
-      return Err(error);
-    }
-
-    // No allocation or lock between here and resume.
-    for (_, patch) in &patches {
-      let target = std::slice::from_raw_parts_mut(patch.area_ptr, patch.area_len);
-      target.copy_from_slice(patch.replacement.as_slice());
-    }
-    for (_, patch) in &patches {
-      os::flush_instruction_cache(patch.area_ptr as *const u8, patch.area_len);
-    }
-    for (detour, patch) in &patches {
-      detour.commit_toggle(patch.enabled);
-    }
-
-    let resume_result = suspended.resume();
-    drop(guards);
-    resume_result?;
-    Ok(())
+    apply_toggles(detours)
   }
 }
 
@@ -246,6 +148,129 @@ impl Default for Transaction<'_> {
   fn default() -> Self {
     Self::new()
   }
+}
+
+/// Enables every live detour in a single atomic transaction.
+pub fn enable_all() -> Result<()> {
+  crate::hooks::with_hooks(|hooks| {
+    let detours: Vec<(&Detour, bool)> = hooks
+      .iter()
+      .map(|&hook| (unsafe { &*(hook as *const Detour) }, true))
+      .collect();
+    unsafe { apply_toggles(detours) }
+  })
+}
+
+/// Disables every live detour in a single atomic transaction.
+pub fn disable_all() -> Result<()> {
+  crate::hooks::with_hooks(|hooks| {
+    let detours: Vec<(&Detour, bool)> = hooks
+      .iter()
+      .map(|&hook| (unsafe { &*(hook as *const Detour) }, false))
+      .collect();
+    unsafe { apply_toggles(detours) }
+  })
+}
+
+unsafe fn apply_toggles(mut detours: Vec<(&Detour, bool)>) -> Result<()> {
+  let _pool = POOL.lock();
+
+  detours.retain(|(detour, enabled)| detour.is_enabled() != *enabled);
+  if detours.is_empty() {
+    return Ok(());
+  }
+
+  let mut patches: Vec<(&Detour, PreparedToggle)> = Vec::with_capacity(detours.len());
+  for (detour, enabled) in detours {
+    let prepared = detour.prepare_toggle(enabled)?;
+    for (_, existing) in &patches {
+      if ranges_overlap(
+        existing.area_ptr as usize,
+        existing.area_len,
+        prepared.area_ptr as usize,
+        prepared.area_len,
+      ) {
+        return Err(Error::TargetModified);
+      }
+    }
+    patches.push((detour, prepared));
+  }
+
+  let thread_patches: Vec<ThreadPatch<'_>> = patches
+    .iter()
+    .filter(|(_, patch)| patch.enabled)
+    .map(|(_, patch)| ThreadPatch {
+      area_start: patch.area_ptr as usize,
+      area_end: patch.area_ptr as usize + patch.area_len,
+      target: patch.target,
+      overwrite_len: patch.overwrite_len,
+      trampoline_base: patch.trampoline_base,
+      mappings: &patch.mappings,
+    })
+    .collect();
+
+  // Make all affected pages writable before stopping any thread.
+  let mut ranges: Vec<Range<usize>> = patches
+    .iter()
+    .map(|(_, patch)| {
+      let page = region::page::size();
+      let start = (patch.area_ptr as usize) & !(page - 1);
+      let end = (patch.area_ptr as usize + patch.area_len + page - 1) & !(page - 1);
+      start..end
+    })
+    .collect();
+  ranges.sort_by_key(|range| range.start);
+  let mut merged: Vec<Range<usize>> = Vec::new();
+  for range in ranges {
+    if let Some(last) = merged.last_mut() {
+      if range.start <= last.end {
+        last.end = last.end.max(range.end);
+        continue;
+      }
+    }
+    merged.push(range);
+  }
+  let mut guards = Vec::with_capacity(merged.len());
+  for range in merged {
+    guards.push(region::protect_with_handle(
+      range.start as *const u8,
+      range.end - range.start,
+      region::Protection::READ_WRITE_EXECUTE,
+    )?);
+  }
+
+  let mut suspended = os::SuspendedThreads::suspend()?;
+
+  // Re-validate while other threads cannot modify the target.
+  for (_, patch) in &patches {
+    let current = std::slice::from_raw_parts(patch.area_ptr, patch.area_len);
+    if current != patch.expected.as_slice() {
+      let _ = suspended.resume();
+      return Err(Error::TargetModified);
+    }
+  }
+
+  if let Err(error) = suspended.relocate(&thread_patches) {
+    let _ = suspended.resume();
+    return Err(error);
+  }
+
+  // No allocation or lock between here and resume.
+  for (_, patch) in &patches {
+    let target = std::slice::from_raw_parts_mut(patch.area_ptr, patch.area_len);
+    target.copy_from_slice(patch.replacement.as_slice());
+  }
+  for (_, patch) in &patches {
+    os::flush_instruction_cache(patch.area_ptr as *const u8, patch.area_len);
+  }
+  for (detour, patch) in &patches {
+    detour.commit_toggle(patch.enabled);
+  }
+
+  let resume_result = suspended.resume();
+  drop(guards);
+  resume_result?;
+  Ok(())
 }
 
 fn ranges_overlap(a_start: usize, a_len: usize, b_start: usize, b_len: usize) -> bool {
@@ -304,9 +329,7 @@ mod tests {
   }
 
   #[test]
-  fn relocated_ip_checks_call_returning_into_patch() {
-    // Covered by Detour::prepare_toggle validation; here we just make sure a
-    // thread in a non-zero offset maps correctly across multiple patches.
+  fn relocated_ip_ignores_boundary_beyond_area() {
     let mappings = [mapping(0, 3)];
     let patch = ThreadPatch {
       area_start: 0x2000,
