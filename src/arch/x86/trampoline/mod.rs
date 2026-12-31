@@ -261,16 +261,20 @@ impl Builder {
       self.finished = !self.is_instruction_in_branch(instruction);
       Ok(thunk::jmp(destination_address_abs))
     } else {
-      // Conditional jumps (Jcc)
-      // To extract the condition, the primary opcode is required. Short
-      // jumps are only one byte, but long jccs are prefixed with 0x0F.
-      let primary_opcode = instruction_bytes
-        .iter()
-        .find(|op| **op != 0x0F)
-        .expect("retrieving conditional jump primary op code");
-
-      // Extract the condition (i.e 0x74 is [jz rel8] ⟶ 0x74 & 0x0F == 4)
-      let condition = primary_opcode & 0x0F;
+      // Conditional jumps (Jcc). The opcode is located right before the
+      // displacement, after any instruction prefixes:
+      //   short: 7x rel8; near: 0F 8x rel32
+      let len = instruction_bytes.len();
+      let condition = if len >= 6
+        && instruction_bytes[len - 6] == 0x0F
+        && (instruction_bytes[len - 5] & 0xF0) == 0x80
+      {
+        instruction_bytes[len - 5] & 0x0F
+      } else if len >= 2 && (instruction_bytes[len - 2] & 0xF0) == 0x70 {
+        instruction_bytes[len - 2] & 0x0F
+      } else {
+        return Err(Error::UnsupportedInstruction);
+      };
       Ok(thunk::jcc(destination_address_abs, condition))
     }
   }
@@ -304,6 +308,22 @@ mod tests {
     with_code(&[0xE3, 0x20], |target| unsafe {
       let result = Trampoline::new(target.cast(), 5);
       assert!(matches!(result, Err(Error::UnsupportedInstruction)));
+    });
+  }
+  #[test]
+  fn prefixed_jcc_keeps_its_condition() {
+    // xor eax, eax; 3E 75 06 (DS-prefixed jne +6); mov eax, 1; ret; mov eax, 2; ret
+    let bytes = [
+      0x31, 0xC0, 0x3E, 0x75, 0x06, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3, 0xB8, 0x02, 0x00, 0x00,
+      0x00, 0xC3,
+    ];
+    extern "C" fn dummy() -> i32 {
+      0
+    }
+    with_code(&bytes, |target| unsafe {
+      let hook = crate::RawDetour::new(target.cast(), dummy as *const ()).unwrap();
+      let original: extern "C" fn() -> i32 = std::mem::transmute(hook.trampoline());
+      assert_eq!(original(), 1);
     });
   }
 }
