@@ -136,7 +136,7 @@ impl Patcher {
 
   /// Returns true if the slice only contains code padding.
   fn is_code_padding(buffer: &[u8]) -> bool {
-    const PADDING: [u8; 3] = [0x00, 0x90, 0xCC];
+    const PADDING: [u8; 2] = [0x90, 0xCC];
     buffer.iter().all(|code| PADDING.contains(code))
   }
 }
@@ -163,5 +163,12 @@ mod tests {
       assert!(matches!(result, Err(Error::NoPatchArea)));
     }
     Ok(())
+  }
+
+  #[test]
+  fn zero_bytes_are_not_treated_as_padding() {
+    assert!(!Patcher::is_code_padding(&[0x00]));
+    assert!(!Patcher::is_code_padding(&[0x90, 0x00]));
+    assert!(Patcher::is_code_padding(&[0x90, 0xCC]));
   }
 }
