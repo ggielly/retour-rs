@@ -78,6 +78,10 @@ impl RawDetour {
   ///
   /// The caller must ensure no thread is concurrently executing the
   /// instructions that are about to be patched.
+  ///
+  /// This acquires a global internal lock while changing page protections. If a
+  /// hooked memory-protection API calls back into retour and tries to acquire
+  /// the same lock, the calling thread will deadlock.
   pub unsafe fn enable(&self) -> Result<()> {
     self.0.enable()
   }
@@ -88,6 +92,10 @@ impl RawDetour {
   ///
   /// The caller must ensure no thread is concurrently executing the
   /// instructions that are about to be restored.
+  ///
+  /// This acquires a global internal lock while changing page protections. If a
+  /// hooked memory-protection API calls back into retour and tries to acquire
+  /// the same lock, the calling thread will deadlock.
   pub unsafe fn disable(&self) -> Result<()> {
     self.0.disable()
   }
