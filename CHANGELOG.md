@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+- `static-detour` works on stable Rust: `Function::Closure` and generated
+  `IntoClosure` impls replace the nightly-only `unboxed_closures` and
+  `tuple_trait` usage.
+- Calling conventions `sysv64`, `sysv64-unwind`, `system-unwind` and
+  `win64-unwind`.
+- `RawDetour::leak` and `GenericDetour::leak` to leave a detour installed
+  without freeing its trampoline.
+- `Error::TargetModified`, `Error` is now `#[non_exhaustive]`.
+- `Debug` for detours now prints the trampoline address.
+- CI checks for rustfmt, clippy (stable/nightly), docs, all features on stable
+  and the MSRV; `DOCS_RS` environment check.
+
+### Changed
+- MSRV lowered to 1.98.1; `c-variadic` requires Rust 1.99.
+- Replaced `mmap-fixed-fixed` and `slice-pool2` with `region::alloc_at` and a
+  small aligned block allocator. Pools are freed when their last block is
+  released and existing mappings are never overwritten.
+- Replaced `once_cell` with `std::sync::LazyLock` and `matches` with
+  `std::matches!`.
+- Patcher stores a raw patch-area pointer instead of a `&'static mut` slice.
+- Thunk generation is fallible instead of asserting while the pool lock is
+  held; out-of-range relocations return `Error::OutOfMemory`.
+- Trampoline return jump uses a 5-byte `jmp rel32` on x64.
+- Gap search snapshots mapped regions with `region::query_range` and steps by
+  64 KiB on Windows.
+
+### Fixed
+- Trampoline mis-encodings: external `jrcxz` is now rejected, prefixed Jcc
+  conditions are decoded after prefixes, RIP-relative displacements use the
+  decoder constant offsets (fixes is4/immediate cases like `vblendvps`),
+  indirect jumps terminate the prolog, and `call $+5`/call-return-address
+  readers are emulated or refused.
+- `StaticDetour`: closures now require `Send + Sync`; replaced closures (and
+  closures on drop) are leaked instead of freed while they may be running,
+  fixing a use-after-free and data race.
+- Detour patching verifies the expected bytes before writing and returns
+  `TargetModified` on conflict; failed restores leak the trampoline/relay.
+- Hot-patch area is checked executable before being read; `0x00` is no longer
+  treated as padding.
+- `DOCS_RS=1` no longer generates `thiscall` impls on x86_64.
+- Deadlock risk when protection APIs are hooked is documented on
+  `enable`/`disable`; the drop/leak contract is documented on `new`.
+
 ## 0.4.0-beta.1 (2026-12-31)
 
 ### Added
