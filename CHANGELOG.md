@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.4.0-beta.1 (2026-12-31)
+
+### Changed
+- Fork metadata and repository links updated to `ggielly/retour-rs`.
+- MSRV raised to 1.100.0, edition 2021.
+- Dependencies refreshed to their latest stable releases (`region` 4.1.2,
+  `windows` 0.101.0, `iced-x86` 1.23.0, `ctor` 1.0.15, `once_cell` 1.21.4,
+  `cfg-if` 1.0.5); Windows examples migrated to the new `windows` API.
+- Removed the unused `libc` dependency.
+- Replaced `generic-array` with const generics in `FixedThunk`.
+
+### Removed
+- The obsolete `nightly` feature marker and the `naked_functions` attribute
+  it enabled (`static-detour` still requires a nightly compiler).
+
+### Fixed
+- `args_28`/`args_42` tests no longer fail with `SameAddress` when identical
+  code folding merges the test functions.
+- Added missing `# Safety` documentation and resolved compiler/clippy
+  warnings.
+
 ## 0.8.0 (2021-05-10)
 
 <csr-id-07b346570c69736a57a25212d7121309711ee50b/>
