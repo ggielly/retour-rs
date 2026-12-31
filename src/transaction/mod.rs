@@ -1,6 +1,8 @@
 use crate::arch::{Detour, InstructionMapping, PreparedToggle, POOL};
 use crate::error::{Error, Result};
-use crate::{Function, GenericDetour, RawDetour, StaticDetour};
+#[cfg(feature = "static-detour")]
+use crate::StaticDetour;
+use crate::{Function, GenericDetour, RawDetour};
 use std::ops::Range;
 
 #[cfg(target_os = "linux")]
@@ -35,6 +37,7 @@ impl<T: Function> Transactional for GenericDetour<T> {
   }
 }
 
+#[cfg(feature = "static-detour")]
 impl<T: Function> Transactional for StaticDetour<T> {
   fn __retour_detour_ptr(&self) -> Result<*const ()> {
     let detour = self.inner().ok_or(Error::NotInitialized)?;
