@@ -596,7 +596,7 @@ mod stacked_detours {
 
   #[inline(never)]
   extern "C" fn target() -> i32 {
-    1
+    11
   }
 
   #[inline(never)]
@@ -628,7 +628,7 @@ mod stacked_detours {
       assert_eq!(target(), 100);
 
       drop(first);
-      assert_eq!(target(), 1);
+      assert_eq!(target(), 11);
     }
     Ok(())
   }
@@ -641,12 +641,12 @@ mod leaked_detour {
 
   #[inline(never)]
   extern "C" fn target() -> i32 {
-    1
+    21
   }
 
   #[inline(never)]
   extern "C" fn detour() -> i32 {
-    2
+    22
   }
 
   #[test]
@@ -658,8 +658,8 @@ mod leaked_detour {
 
       hook.leak();
 
-      assert_eq!(target(), 2);
-      assert_eq!(trampoline(), 1);
+      assert_eq!(target(), 22);
+      assert_eq!(trampoline(), 21);
     }
     Ok(())
   }
