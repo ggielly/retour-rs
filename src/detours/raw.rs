@@ -49,16 +49,32 @@ impl RawDetour {
   /// when the target function gets called. An invocation of the target
   /// function might for example get inlined in which case it is impossible to
   /// hook at runtime.
+  ///
+  /// # Safety
+  ///
+  /// `target` and `detour` must be valid function pointers with compatible
+  /// ABIs, and patching the target function's prolog must not violate any
+  /// memory protection constraints.
   pub unsafe fn new(target: *const (), detour: *const ()) -> Result<Self> {
     Detour::new(target, detour).map(RawDetour)
   }
 
   /// Enables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be patched.
   pub unsafe fn enable(&self) -> Result<()> {
     self.0.enable()
   }
 
   /// Disables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be restored.
   pub unsafe fn disable(&self) -> Result<()> {
     self.0.disable()
   }

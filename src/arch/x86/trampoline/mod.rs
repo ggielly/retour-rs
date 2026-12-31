@@ -278,6 +278,6 @@ impl Builder {
   fn is_instruction_in_branch(&self, instruction: &Instruction) -> bool {
     self
       .branch_address
-      .map_or(false, |offset| instruction.ip() < offset as u64)
+      .is_some_and(|offset| instruction.ip() < offset as u64)
   }
 }

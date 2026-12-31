@@ -54,6 +54,12 @@ pub struct GenericDetour<T: Function> {
 impl<T: Function> GenericDetour<T> {
   /// Create a new hook given a target function and a compatible detour
   /// function.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure `target` and `detour` have compatible ABIs, and
+  /// that patching the target function's prolog does not violate any memory
+  /// protection constraints.
   pub unsafe fn new<D>(target: T, detour: D) -> Result<Self>
   where
     T: HookableWith<D>,
@@ -66,11 +72,21 @@ impl<T: Function> GenericDetour<T> {
   }
 
   /// Enables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be patched.
   pub unsafe fn enable(&self) -> Result<()> {
     self.detour.enable()
   }
 
   /// Disables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be restored.
   pub unsafe fn disable(&self) -> Result<()> {
     self.detour.disable()
   }

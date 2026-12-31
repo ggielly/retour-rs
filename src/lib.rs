@@ -1,7 +1,6 @@
 #![recursion_limit = "1024"]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![cfg_attr(feature = "static-detour", feature(unboxed_closures, tuple_trait))]
-#![cfg_attr(all(feature = "static-detour", test), feature(naked_functions))]
 
 //! A cross-platform detour library written in Rust.
 //!
@@ -40,7 +39,7 @@
 //!
 //! ## Supported Versions
 //! This crate, with default features, will support the MSRV in `Cargo.toml`
-//! (currently 1.60.0). Certain features may require newer versions of the
+//! (currently 1.100.0). Certain features may require newer versions of the
 //! compiler, which will be documented here and in the docs. Any features
 //! that require the nightly compiler will always target the newest version.
 //!
@@ -49,7 +48,7 @@
 //! - **static-detour**: Required for static detours, due to usage
 //!   of *unboxed_closures* and *tuple_trait*. The feature also enables a more
 //!   extensive test suite. *Requires nightly compiler*
-//! - **thiscall-abi**: Required for hooking functions that use the "thiscall" ABI. *Requires 1.73.0 or greater*
+//! - **thiscall-abi**: Required for hooking functions that use the "thiscall" ABI.
 //! - **28-args**: Allows for detouring functions up to 28 arguments (default is 14)
 //! - **42-args**: Allows for detouring functions up to 42 arguments
 //!
@@ -97,7 +96,7 @@
 //! Beyond what is shown here, a trampoline is also generated so the original
 //! function can be called regardless whether the function is hooked or not.
 //!
-//! For various injection methods, see the [README in the GitHub repo](https://github.com/Hpmason/retour-rs)
+//! For various injection methods, see the [README in the GitHub repo](https://github.com/ggielly/retour-rs)
 
 // Re-exports
 pub use detours::*;

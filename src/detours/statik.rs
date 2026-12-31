@@ -102,6 +102,12 @@ impl<T: Function> StaticDetour<T> {
   /// # Ok(())
   /// # }
   /// ```
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure `target` and the detour function have compatible
+  /// ABIs, and that patching the target function's prolog does not violate any
+  /// memory protection constraints.
   pub unsafe fn initialize<D>(&self, target: T, closure: D) -> Result<&Self>
   where
     D: Fn<T::Arguments, Output = T::Output> + Send + 'static,
@@ -127,6 +133,11 @@ impl<T: Function> StaticDetour<T> {
   }
 
   /// Enables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be patched.
   pub unsafe fn enable(&self) -> Result<()> {
     self
       .detour
@@ -137,6 +148,11 @@ impl<T: Function> StaticDetour<T> {
   }
 
   /// Disables the detour.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure no thread is concurrently executing the
+  /// instructions that are about to be restored.
   pub unsafe fn disable(&self) -> Result<()> {
     self
       .detour

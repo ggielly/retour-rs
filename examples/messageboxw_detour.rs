@@ -56,10 +56,7 @@ fn get_module_symbol_address(module: &str, symbol: &str) -> Option<usize> {
   let symbol = CString::new(symbol).unwrap();
   unsafe {
     let handle = GetModuleHandleW(PCWSTR(module.as_ptr() as _)).unwrap();
-    match GetProcAddress(handle, PCSTR(symbol.as_ptr() as _)) {
-      Some(func) => Some(func as usize),
-      None => None,
-    }
+    GetProcAddress(handle, PCSTR(symbol.as_ptr() as _)).map(|func| func as usize)
   }
 }
 
@@ -77,5 +74,5 @@ unsafe extern "system" fn DllMain(_hinst: HANDLE, reason: u32, _reserved: *mut c
     DLL_THREAD_DETACH => {},
     _ => {},
   };
-  return BOOL::from(true);
+  BOOL::from(true)
 }

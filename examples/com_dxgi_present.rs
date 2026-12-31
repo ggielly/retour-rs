@@ -45,7 +45,7 @@ pub extern "system" fn DllMain(module: HMODULE, call_reason: u32, _reserved: *mu
 
     std::thread::spawn(|| unsafe {
       match crate::main() {
-        Ok(()) => 0 as u32,
+        Ok(()) => 0,
         Err(e) => {
           println!("Error occurred when injecting: {}", e);
           1

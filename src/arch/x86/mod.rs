@@ -9,7 +9,7 @@ mod trampoline;
 // TODO: Add test for targets further away than DETOUR_RANGE
 // TODO: Add test for unsupported branches
 // TODO: Add test for negative branch displacements
-#[cfg(all(feature = "nightly", test))]
+#[cfg(test)]
 mod tests {
   use crate::error::{Error, Result};
   use crate::RawDetour;
@@ -54,7 +54,7 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute(branch_ret5 as usize), 5) }
+    unsafe { detour_test(mem::transmute::<usize, CRet>(branch_ret5 as *const () as usize), 5) }
   }
 
   #[test]
@@ -74,7 +74,7 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute(hotpatch_ret0 as usize + 5), 0) }
+    unsafe { detour_test(mem::transmute::<usize, CRet>(hotpatch_ret0 as *const () as usize + 5), 0) }
   }
 
   #[test]
@@ -91,7 +91,7 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute(padding_after_ret0 as usize + 2), 0) }
+    unsafe { detour_test(mem::transmute::<usize, CRet>(padding_after_ret0 as *const () as usize + 2), 0) }
   }
 
   #[test]

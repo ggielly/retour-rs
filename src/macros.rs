@@ -211,6 +211,7 @@ macro_rules! impl_hookable {
     #[cfg(feature = "static-detour")]
     impl<Ret: 'static, $($ty: 'static),*> $crate::StaticDetour<$target> {
       #[doc(hidden)]
+      #[allow(clippy::too_many_arguments)]
       pub unsafe fn call(&self, $($nm : $ty),*) -> Ret {
         let original: $target = ::std::mem::transmute(self.trampoline().expect("calling detour trampoline"));
         original($($nm),*)
@@ -219,6 +220,7 @@ macro_rules! impl_hookable {
 
     impl<Ret: 'static, $($ty: 'static),*> $crate::GenericDetour<$target> {
       #[doc(hidden)]
+      #[allow(clippy::too_many_arguments)]
       pub unsafe fn call(&self, $($nm : $ty),*) -> Ret {
         let original: $target = ::std::mem::transmute(self.trampoline());
         original($($nm),*)
@@ -230,6 +232,7 @@ macro_rules! impl_hookable {
     #[cfg(feature = "static-detour")]
     impl<Ret: 'static, $($ty: 'static),*> $crate::StaticDetour<$fn_type> {
       #[doc(hidden)]
+      #[allow(clippy::too_many_arguments)]
       pub fn call(&self, $($nm : $ty),*) -> Ret {
         unsafe {
           let original: $fn_type = ::std::mem::transmute(self.trampoline().expect("calling detour trampoline"));
@@ -240,6 +243,7 @@ macro_rules! impl_hookable {
 
     impl<Ret: 'static, $($ty: 'static),*> $crate::GenericDetour<$fn_type> {
       #[doc(hidden)]
+      #[allow(clippy::too_many_arguments)]
       pub fn call(&self, $($nm : $ty),*) -> Ret {
         unsafe {
           let original: $fn_type = ::std::mem::transmute(self.trampoline());

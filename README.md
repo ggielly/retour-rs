@@ -17,11 +17,11 @@
 [license-badge]: https://img.shields.io/crates/l/retour
 [license-url]: ./LICENSE
 
-[actions-badge]: https://github.com/Hpmason/retour-rs/actions/workflows/ci.yml/badge.svg
-[actions-url]: https://github.com/Hpmason/retour-rs/actions/workflows/ci.yml
+[actions-badge]: https://github.com/ggielly/retour-rs/actions/workflows/ci.yml/badge.svg
+[actions-url]: https://github.com/ggielly/retour-rs/actions/workflows/ci.yml
 
-(Fork of original [detour-rs](https://github.com/darfink/detour-rs) 
-that works on nightly after nightly-2022-11-07)
+(Maintained fork of [retour-rs](https://github.com/Hpmason/retour-rs) / original
+[detour-rs](https://github.com/darfink/detour-rs))
 
 
 This is a cross-platform detour library developed in Rust. Beyond the basic
@@ -60,18 +60,17 @@ Add this to your `Cargo.toml`:
 ```toml
 [dependencies]
 # `static-detour` feature requires nightly
-retour = { version = "0.3", features = ["static-detour"] }
+retour = { version = "0.4.0-beta.1", features = ["static-detour"] }
 ```
 
 ## Supported Versions
-This crate, with default features, will support the MSRV in `Cargo.toml` 
-(currently 1.60.0). Certain features may require newer versions of the compiler, 
-which will be documented here and in the docs. Any features that require the 
+This crate, with default features, will support the MSRV in `Cargo.toml`
+(currently 1.100.0). Certain features may require newer versions of the compiler,
+which will be documented here and in the docs. Any features that require the
 nightly compiler will always target the newest version.
 
 Feature versions:
 - `static-detour`: nightly
-- `thiscall-abi`: 1.73.0 or newer
 
 ## Example
 

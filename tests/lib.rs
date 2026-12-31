@@ -100,7 +100,7 @@ mod statik {
       DetourAdd.initialize(add, |x, y| x - y)?;
 
       assert_eq!(add(10, 5), 15);
-      assert_eq!(DetourAdd.is_enabled(), false);
+      assert!(!DetourAdd.is_enabled());
 
       DetourAdd.enable()?;
       {
@@ -110,7 +110,7 @@ mod statik {
       }
       DetourAdd.disable()?;
 
-      assert_eq!(DetourAdd.is_enabled(), false);
+      assert!(!DetourAdd.is_enabled());
       assert_eq!(DetourAdd.call(10, 5), 15);
       assert_eq!(add(10, 5), 15);
     }
@@ -119,6 +119,7 @@ mod statik {
 }
 
 #[cfg(feature = "28-args")]
+#[allow(clippy::too_many_arguments)]
 mod args_28 {
   use super::*;
   use retour::GenericDetour;
@@ -126,6 +127,7 @@ mod args_28 {
   type I = i32;
   type BigFn = fn(I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I, I);
 
+  #[inline(never)]
   fn a(
     _: I,
     _: I,
@@ -148,7 +150,11 @@ mod args_28 {
     _: I,
     _: I,
   ) {
+    unsafe {
+      std::ptr::read_volatile(&0i32);
+    }
   }
+  #[inline(never)]
   fn b(
     _: I,
     _: I,
@@ -174,11 +180,12 @@ mod args_28 {
   }
   #[test]
   fn sanity_check() -> Result<()> {
-    let hook = unsafe { GenericDetour::<BigFn>::new(a, b) };
+    let _hook = unsafe { GenericDetour::<BigFn>::new(a, b) };
     Ok(())
   }
 }
 #[cfg(feature = "42-args")]
+#[allow(clippy::too_many_arguments)]
 mod args_42 {
   use super::*;
   use retour::GenericDetour;
@@ -227,6 +234,7 @@ mod args_42 {
     I,
   );
 
+  #[inline(never)]
   fn a(
     _: I,
     _: I,
@@ -269,7 +277,11 @@ mod args_42 {
     _: I,
     _: I,
   ) {
+    unsafe {
+      std::ptr::read_volatile(&0i32);
+    }
   }
+  #[inline(never)]
   fn b(
     _: I,
     _: I,
@@ -315,7 +327,7 @@ mod args_42 {
   }
   #[test]
   fn sanity_check() -> Result<()> {
-    let hook = unsafe { GenericDetour::<BiggerFn>::new(a, b)? };
+    let _hook = unsafe { GenericDetour::<BiggerFn>::new(a, b)? };
     Ok(())
   }
 }
@@ -355,16 +367,16 @@ mod relative_ip {
       let hook = GenericDetour::<FnCheckValue>::new(check_value, new_check_value)
         .expect("target or source is not usable for detouring");
 
-      assert_eq!(check_value(), false);
-      assert_eq!(hook.call(), false);
+      assert!(!check_value());
+      assert!(!hook.call());
       hook.enable()?;
       {
-        assert_eq!(hook.call(), false);
-        assert_eq!(check_value(), true);
+        assert!(!hook.call());
+        assert!(check_value());
       }
       hook.disable()?;
-      assert_eq!(hook.call(), false);
-      assert_eq!(check_value(), false);
+      assert!(!hook.call());
+      assert!(!check_value());
     }
 
     Ok(())
