@@ -105,6 +105,7 @@
 pub use arch::{allocation_distance, set_allocation_distance, set_retain_pools};
 pub use detours::*;
 pub use error::{Error, Result};
+pub use module::{enumerate_exports, enumerate_modules, find_module, ExportInfo, ModuleInfo};
 pub use symbol::{code_from_pointer, resolve_symbol};
 pub use transaction::{disable_all, enable_all, Transaction, Transactional};
 extern crate self as retour;
@@ -149,6 +150,7 @@ mod arch;
 mod detours;
 mod error;
 mod hooks;
+mod module;
 mod pic;
 mod symbol;
 mod traits;
