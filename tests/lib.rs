@@ -401,7 +401,8 @@ mod relative_ip {
   }
 
   extern "C" fn new_check_value() -> bool {
-    true
+    static DETOUR_VALUE: i32 = 0;
+    unsafe { std::ptr::read_volatile(&DETOUR_VALUE) == 0 }
   }
 
   #[test]
