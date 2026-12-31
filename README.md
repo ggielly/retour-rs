@@ -34,7 +34,7 @@ maintain this feature, not all desired functionality can be supported due to
 lack of cross-platform APIs. Therefore [EIP relocation](#appendix) is not
 supported.
 
-**NOTE**: Nightly is currently required for `static_detour!` and is enabled with the `static-detour` feature flag.
+**NOTE**: Nightly is currently required for `static_detour!` and is enabled with the `static-detour` feature flag. C variadic functions (e.g. `printf`) can be hooked with the `c-variadic` feature on stable Rust.
 
 ## Platforms
 
@@ -71,6 +71,7 @@ nightly compiler will always target the newest version.
 
 Feature versions:
 - `static-detour`: nightly
+- `c-variadic`: stable (Rust 1.99 or newer)
 
 ## Example
 

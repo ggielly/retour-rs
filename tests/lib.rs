@@ -461,3 +461,89 @@ mod unwind_abi_x86 {
   #[cfg(feature = "thiscall-abi")]
   unwind_abi_test!(thiscall_unwind, "thiscall-unwind");
 }
+
+#[cfg(feature = "c-variadic")]
+mod variadic {
+  use retour::GenericDetour;
+
+  #[inline(never)]
+  unsafe extern "C" fn add(argc: usize, mut args: ...) -> i32 {
+    let mut res = 0;
+    for _ in 0..argc {
+      let a = unsafe { args.next_arg::<i32>() };
+      res += a;
+    }
+    res
+  }
+
+  #[inline(never)]
+  unsafe extern "C" fn add_detour(argc: usize, mut args: ...) -> i32 {
+    let mut res = 0;
+    for _ in 0..argc {
+      let a = unsafe { args.next_arg::<i32>() };
+      res -= a;
+    }
+    res
+  }
+
+  #[test]
+  fn variadic() {
+    unsafe {
+      let hook =
+        GenericDetour::<unsafe extern "C" fn(usize, ...) -> i32>::new(add, add_detour)
+          .expect("target or source is not usable for detouring");
+
+      assert_eq!(add(5, 1, 2, 3, 4, 5), 15);
+      assert_eq!(hook.call_fn()(5, 1, 2, 3, 4, 5), 15);
+      hook.enable().unwrap();
+      assert_eq!(add(5, 1, 2, 3, 4, 5), -15);
+      assert_eq!(hook.call_fn()(5, 1, 2, 3, 4, 5), 15);
+      hook.disable().unwrap();
+      assert_eq!(add(5, 1, 2, 3, 4, 5), 15);
+      assert_eq!(hook.call_fn()(5, 1, 2, 3, 4, 5), 15);
+    }
+  }
+}
+
+#[cfg(all(feature = "c-variadic", feature = "static-detour"))]
+mod variadic_static {
+  use retour::static_detour;
+  use std::ffi::VaList;
+
+  #[inline(never)]
+  unsafe extern "C" fn add(argc: usize, mut args: ...) -> i32 {
+    let mut res = 0;
+    for _ in 0..argc {
+      let a = unsafe { args.next_arg::<i32>() };
+      res += a;
+    }
+    res
+  }
+
+  static_detour! {
+    static VariadicAdd: unsafe extern "C" fn(usize, ...) -> i32;
+  }
+
+  #[test]
+  fn variadic_static() {
+    unsafe {
+      VariadicAdd
+        .initialize(add, |argc: usize, mut args: VaList| -> i32 {
+          let mut res = 0;
+          for _ in 0..argc {
+            let a = args.next_arg::<i32>();
+            res -= a;
+          }
+          res
+        })
+        .unwrap();
+
+      assert_eq!(add(5, 1, 2, 3, 4, 5), 15);
+      VariadicAdd.enable().unwrap();
+      assert_eq!(add(5, 1, 2, 3, 4, 5), -15);
+      assert_eq!(VariadicAdd.call_fn()(5, 1, 2, 3, 4, 5), 15);
+      VariadicAdd.disable().unwrap();
+      assert_eq!(add(5, 1, 2, 3, 4, 5), 15);
+    }
+  }
+}

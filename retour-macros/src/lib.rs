@@ -1,11 +1,27 @@
 use proc_macro::TokenStream;
-use quote::{ToTokens, format_ident, quote};
-use syn::{Attribute, Ident, Token, TypeFnPtr, Visibility, parse::Parse, parse_macro_input};
+use proc_macro_crate::{crate_name, FoundCrate};
+use quote::{format_ident, quote, ToTokens};
+use syn::{parse_macro_input, parse::Parse, Attribute, Ident, Token, TypeFnPtr, Visibility};
+
+fn retour_crate() -> proc_macro2::TokenStream {
+  match crate_name("retour") {
+    // Also covers integration tests/doctests of the retour package itself,
+    // where `::retour` is available and `extern crate self as retour` is set
+    // inside the library.
+    Ok(FoundCrate::Itself) => quote!(::retour),
+    Ok(FoundCrate::Name(name)) => {
+      let ident = Ident::new(&name, proc_macro2::Span::call_site());
+      quote!(::#ident)
+    }
+    Err(_) => quote!(::retour),
+  }
+}
 
 #[proc_macro]
 // The doc is defined in retour re-export
 pub fn static_detour(input: TokenStream) -> TokenStream {
   let detours = parse_macro_input!(input as StaticDetours);
+  let krate = retour_crate();
 
   let mut tokens = TokenStream::new();
   for StaticDetour {
@@ -23,18 +39,26 @@ pub fn static_detour(input: TokenStream) -> TokenStream {
       .collect::<Vec<_>>();
     let args = sig.inputs.iter().map(|v| &v.ty);
 
+    // Optionally add variadic specific components
+    let (vlist_arg, vlist_name) = if sig.variadic.is_some() {
+      let name = quote! { variadic };
+      (quote! { #name: ... }, name)
+    } else {
+      (quote! {}, quote! {})
+    };
+
     let generated = quote! {
       #[allow(non_upper_case_globals)]
       #(#attrs)*
-      #vis static #name: retour::StaticDetour<#sig> = {
+      #vis static #name: #krate::StaticDetour<#sig> = {
         #[inline(never)]
         #[allow(unused_unsafe)]
-        #unsafety #abi fn __ffi_detour(#(#names: #args),*) #output {
+        #unsafety #abi fn __ffi_detour(#(#names: #args,)* #vlist_arg) #output {
           #[allow(unused_unsafe)]
-          (#name.__detour())(#(#names),*)
+          (#name.__detour())(#(#names,)* #vlist_name)
         }
 
-        retour::StaticDetour::__new(__ffi_detour)
+        #krate::StaticDetour::__new(__ffi_detour)
       };
     };
     tokens.extend(TokenStream::from(generated));

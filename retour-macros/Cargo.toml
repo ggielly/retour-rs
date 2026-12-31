@@ -1,14 +1,16 @@
 [package]
 name = "retour-macros"
-edition = "2024"
+version = "0.4.0-beta.1"
+edition = "2021"
+description = "Procedural macros for retour"
+license = "BSD-2-Clause"
+repository = "https://github.com/ggielly/retour-rs"
 
 [lib]
 proc-macro = true
 
 [dependencies]
+proc-macro-crate = "3.5.0"
+proc-macro2 = "1.0.113"
 quote = "1.0.47"
-syn = "3.0.3"
-proc-macro2 = "1.0.107"
-
-[dev-dependencies]
-syn = { version = "3.0.3", features = ["extra-traits"] }
+syn = "3.0.14"

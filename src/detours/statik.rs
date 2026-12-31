@@ -13,7 +13,7 @@ use std::{mem, ptr};
 /// /// Calls the original function regardless of whether it's hooked or not.
 /// ///
 /// /// Panics if called when the static detour has not yet been initialized.
-/// fn call(&self, T::Arguments) -> T::Output
+/// fn call(&self, T::Arguments<'_>) -> T::Output
 /// ```
 ///
 /// To define a static detour, use the
@@ -63,7 +63,8 @@ use std::{mem, ptr};
 /// }
 /// ```
 pub struct StaticDetour<T: Function> {
-  closure: AtomicPtr<Box<dyn Fn<T::Arguments, Output = T::Output>>>,
+  #[allow(clippy::type_complexity)]
+  closure: AtomicPtr<Box<dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output>>>,
   detour: AtomicPtr<GenericDetour<T>>,
   ffi: T,
 }
@@ -110,8 +111,8 @@ impl<T: Function> StaticDetour<T> {
   /// memory protection constraints.
   pub unsafe fn initialize<D>(&self, target: T, closure: D) -> Result<&Self>
   where
-    D: Fn<T::Arguments, Output = T::Output> + Send + 'static,
-    <T as Function>::Arguments: Tuple,
+    D: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + 'static,
+    for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
     let mut detour = Box::new(GenericDetour::new(target, self.ffi)?);
     if self
@@ -172,8 +173,8 @@ impl<T: Function> StaticDetour<T> {
   /// Changes the detour, regardless of whether the hook is enabled or not.
   pub fn set_detour<C>(&self, closure: C)
   where
-    C: Fn<T::Arguments, Output = T::Output> + Send + 'static,
-    <T as Function>::Arguments: Tuple,
+    C: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + 'static,
+    for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
     let previous = self
       .closure
@@ -194,9 +195,9 @@ impl<T: Function> StaticDetour<T> {
 
   /// Returns a transient reference to the active detour.
   #[doc(hidden)]
-  pub fn __detour(&self) -> &dyn Fn<T::Arguments, Output = T::Output>
+  pub fn __detour(&self) -> &dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output>
   where
-    <T as Function>::Arguments: Tuple,
+    for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
     // TODO: This is not 100% thread-safe in case the thread is stopped
     unsafe { self.closure.load(Ordering::SeqCst).as_ref() }

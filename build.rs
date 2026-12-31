@@ -3,18 +3,66 @@ use std::{env, fs, path::Path};
 use quote::{format_ident, quote, ToTokens};
 
 fn main() {
+  for var in [
+    "CARGO_FEATURE_28_ARGS",
+    "CARGO_FEATURE_42_ARGS",
+    "CARGO_FEATURE_STATIC_DETOUR",
+    "CARGO_FEATURE_THISCALL_ABI",
+    "CARGO_FEATURE_UNWIND_ABIS",
+    "CARGO_FEATURE_C_VARIADIC",
+    "CARGO_CFG_TARGET_ARCH",
+    "DOCS_RS",
+  ] {
+    println!("cargo:rerun-if-env-changed={var}");
+  }
+  println!("cargo:rerun-if-changed=build.rs");
+
   impl_hookable();
 }
 
-const MAX_ARG_COUNT: usize = 42;
+fn env_flag(name: &str) -> bool {
+  env::var_os(name).is_some()
+}
 
 fn impl_hookable() {
-  let abis = [
-    "C", "Rust", "system", "cdecl", "fastcall", "stdcall", "win64", "thiscall", "C-unwind",
-    "cdecl-unwind", "fastcall-unwind", "stdcall-unwind", "thiscall-unwind",
-  ];
+  let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+  let docsrs = env_flag("DOCS_RS");
+  let max_args = if env_flag("CARGO_FEATURE_42_ARGS") {
+    42
+  } else if env_flag("CARGO_FEATURE_28_ARGS") {
+    28
+  } else {
+    14
+  };
+  let static_detour = env_flag("CARGO_FEATURE_STATIC_DETOUR");
+  let thiscall = env_flag("CARGO_FEATURE_THISCALL_ABI");
+  let unwind = env_flag("CARGO_FEATURE_UNWIND_ABIS");
+  let variadic = env_flag("CARGO_FEATURE_C_VARIADIC");
 
-  let (args, names) = (0..MAX_ARG_COUNT)
+  let mut abis: Vec<&str> = vec!["C", "Rust", "system"];
+  let is_x86 = target_arch == "x86";
+  let is_x86_64 = target_arch == "x86_64";
+
+  if is_x86 {
+    abis.extend(["cdecl", "fastcall", "stdcall"]);
+  }
+  if thiscall && (is_x86 || docsrs) {
+    abis.push("thiscall");
+  }
+  if is_x86_64 {
+    abis.push("win64");
+  }
+  if unwind {
+    abis.push("C-unwind");
+    if is_x86 {
+      abis.extend(["cdecl-unwind", "fastcall-unwind", "stdcall-unwind"]);
+    }
+    if thiscall && (is_x86 || docsrs) {
+      abis.push("thiscall-unwind");
+    }
+  }
+
+  let (args, names) = (0..max_args)
     .map(|i| {
       (
         format_ident!("Arg{i}").into_token_stream(),
@@ -25,132 +73,127 @@ fn impl_hookable() {
 
   let mut tokens = Vec::new();
 
-  // this will iterate like: <empty>, A, AB, ABC, ABCD, ...
-  for i in 0..=MAX_ARG_COUNT {
+  // Iterates over arities: <empty>, A, AB, ABC, ABCD, ...
+  for i in 0..=max_args {
     let args = &args[..i];
     let names = &names[..i];
-
     let impl_generic = quote! { impl<Ret: 'static, #(#args: 'static),*> };
-    let call_original = quote! { original(#(#names),*) };
 
     for abi in abis.iter().copied() {
-      // Features are built in source to avoid re-running build.rs on feature change
-      let feats = match args.len() {
-        ..=14 => quote! {},
-        15..=28 => quote! { #[cfg(feature = "28-args")] },
-        29..=42 => quote! { #[cfg(feature = "42-args")] },
-        _ => unreachable!(),
-      };
-      let feats = match abi {
-        "cdecl" | "fastcall" | "stdcall" => quote! {
-          #feats
-          #[cfg(target_arch = "x86")]
-        },
-        "win64" => quote! {
-          #feats
-          #[cfg(target_arch = "x86_64")]
-        },
-        "thiscall" => quote! {
-          #feats
-          #[cfg(any(docsrs, all(target_arch = "x86", feature = "thiscall-abi")))]
-        },
-        "cdecl-unwind" | "fastcall-unwind" | "stdcall-unwind" => quote! {
-          #feats
-          #[cfg(feature = "unwind-abis")]
-          #[cfg(target_arch = "x86")]
-        },
-        "C-unwind" => quote! {
-          #feats
-          #[cfg(feature = "unwind-abis")]
-        },
-        "thiscall-unwind" => quote! {
-          #feats
-          #[cfg(feature = "unwind-abis")]
-          #[cfg(any(docsrs, all(target_arch = "x86", feature = "thiscall-abi")))]
-        },
-        _ => feats,
-      };
-
-      for safety in [quote! {}, quote! { unsafe }] {
-        let fn_type = quote! { #safety extern #abi fn(#(#args),*) -> Ret };
-        let call_sig = quote! {
-            #[doc(hidden)]
-            pub #safety fn call(&self, #(#names : #args),*) -> Ret
+      for safe in [false, true] {
+        let safety = if safe {
+          quote! {}
+        } else {
+          quote! { unsafe }
         };
 
-        // Final result of this iteration
-        let res = quote! {
-          #[cfg(feature = "static-detour")]
-          #feats
-          #impl_generic StaticDetour<#fn_type> {
-            #call_sig {
-              unsafe {
-                let original: #fn_type = ::std::mem::transmute(self.trampoline().expect("calling detour trampoline"));
-                #call_original
+        for is_variadic in [false, true] {
+          if is_variadic && (!variadic || abi != "C" || safe) {
+            continue;
+          }
+
+          let (vlist_arg, vlist_syntax) = if is_variadic {
+            (
+              quote! { std::ffi::VaList<'a>, },
+              quote! { ... },
+            )
+          } else {
+            (quote! {}, quote! {})
+          };
+
+          let fn_type = quote! { #safety extern #abi fn(#(#args,)* #vlist_syntax) -> Ret };
+
+          // Function trait implementation
+          tokens.push(quote! {
+            unsafe #impl_generic Function for #fn_type {
+              type Arguments<'a> = (#(#args,)* #vlist_arg);
+              type Output = Ret;
+
+              unsafe fn from_ptr(ptr: *const ()) -> Self {
+                ::std::mem::transmute(ptr)
+              }
+
+              fn to_ptr(&self) -> *const () {
+                *self as *const ()
               }
             }
-          }
+          });
 
-          #feats
-          #impl_generic GenericDetour<#fn_type> {
-            #call_sig {
-              unsafe {
-                let original: #fn_type = ::std::mem::transmute(self.trampoline());
-                #call_original
+          // GenericDetour call / call_fn implementation
+          if is_variadic {
+            tokens.push(quote! {
+              #impl_generic GenericDetour<#fn_type> {
+                #[doc(hidden)]
+                pub fn call_fn(&self) -> #fn_type {
+                  unsafe {
+                    ::std::mem::transmute::<&(), #fn_type>(self.trampoline())
+                  }
+                }
               }
-            }
+            });
+          } else {
+            tokens.push(quote! {
+              #impl_generic GenericDetour<#fn_type> {
+                #[doc(hidden)]
+                pub #safety fn call(&self, #(#names: #args,)*) -> Ret {
+                  unsafe {
+                    let original: #fn_type = ::std::mem::transmute(self.trampoline());
+                    original(#(#names,)*)
+                  }
+                }
+              }
+            });
           }
 
-          #feats
-          unsafe #impl_generic Function for #fn_type {
-            type Arguments = (#(#args,)*);
-            type Output = Ret;
-
-            unsafe fn from_ptr(ptr: *const ()) -> Self {
-              ::std::mem::transmute(ptr)
-            }
-
-            fn to_ptr(&self) -> *const () {
-              *self as *const ()
+          // StaticDetour call / call_fn implementation
+          if static_detour {
+            if is_variadic {
+              tokens.push(quote! {
+                #impl_generic StaticDetour<#fn_type> {
+                  #[doc(hidden)]
+                  pub fn call_fn(&self) -> #fn_type {
+                    unsafe {
+                      ::std::mem::transmute::<&(), #fn_type>(
+                        self.trampoline().expect("calling detour trampoline"),
+                      )
+                    }
+                  }
+                }
+              });
+            } else {
+              tokens.push(quote! {
+                #impl_generic StaticDetour<#fn_type> {
+                  #[doc(hidden)]
+                  pub #safety fn call(&self, #(#names: #args,)*) -> Ret {
+                    unsafe {
+                      let original: #fn_type = ::std::mem::transmute(
+                        self.trampoline().expect("calling detour trampoline"),
+                      );
+                      original(#(#names,)*)
+                    }
+                  }
+                }
+              });
             }
           }
-        };
-
-        tokens.push(res);
+        }
       }
     }
   }
 
-  // Collect generated implementations into a module
-  let tokens = quote! {
-    mod impl_hookable {
-      // We let clippy run on generated code as this would allow for catching clippy warnings and improve generated code
-      //
-      // Some are allowed for lints reasonable to be allowed for generated code
-      #![allow(
-        clippy::type_complexity,
-        clippy::too_many_arguments
-      )]
-
-      use crate::*;
-
-      #(#tokens)*
-    }
-  };
+  let body = tokens
+    .iter()
+    .map(ToString::to_string)
+    .collect::<Vec<_>>()
+    .join("\n");
+  let source = format!(
+    "mod impl_hookable {{\n\
+     #![allow(clippy::type_complexity, clippy::too_many_arguments)]\n\
+     use crate::*;\n\
+     {body}\n\
+     }}\n"
+  );
 
   let out = Path::new(&env::var_os("OUT_DIR").unwrap()).join("impl_hookable.rs");
-
-  let tokens_raw = tokens.to_string();
-
-  // Giving a clean source is worth for the sake of having a sane error output
-  let source = match syn::parse2(tokens) {
-    Ok(source) => prettyplease::unparse(&source),
-    Err(_) => {
-      // Could not parse as there's a syntax error...
-      // Give raw string to show syntax error during compilation
-      tokens_raw
-    },
-  };
-
   fs::write(out, source).unwrap();
 }
