@@ -118,6 +118,48 @@ mod statik {
   }
 }
 
+#[cfg(feature = "static-detour")]
+mod statik_replace {
+  use retour::static_detour;
+  use std::sync::atomic::{AtomicBool, Ordering};
+
+  static DROPPED: AtomicBool = AtomicBool::new(false);
+
+  struct DropFlag;
+  impl Drop for DropFlag {
+    fn drop(&mut self) {
+      DROPPED.store(true, Ordering::SeqCst);
+    }
+  }
+
+  #[inline(never)]
+  extern "C" fn target() -> bool {
+    true
+  }
+
+  static_detour! {
+    static SelfReplace: extern "C" fn() -> bool;
+  }
+
+  #[test]
+  fn replacing_closure_from_itself_does_not_drop_it() {
+    unsafe {
+      let flag = DropFlag;
+      SelfReplace
+        .initialize(target, move || {
+          // This call installs a new closure while `flag` is still in use.
+          SelfReplace.set_detour(|| false);
+          let _ = &flag;
+          !DROPPED.load(Ordering::SeqCst)
+        })
+        .unwrap();
+      SelfReplace.enable().unwrap();
+      assert!(target());
+      SelfReplace.disable().unwrap();
+    }
+  }
+}
+
 #[cfg(feature = "28-args")]
 #[allow(clippy::too_many_arguments)]
 mod args_28 {

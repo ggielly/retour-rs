@@ -64,7 +64,7 @@ use std::{mem, ptr};
 /// ```
 pub struct StaticDetour<T: Function> {
   #[allow(clippy::type_complexity)]
-  closure: AtomicPtr<Box<dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output>>>,
+  closure: AtomicPtr<Box<dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync>>,
   detour: AtomicPtr<GenericDetour<T>>,
   ffi: T,
 }
@@ -104,6 +104,22 @@ impl<T: Function> StaticDetour<T> {
   /// # }
   /// ```
   ///
+  /// The closure must be `Send + Sync` because it can be called from any
+  /// thread; a closure capturing a non-`Sync` value is rejected:
+  ///
+  /// ```compile_fail
+  /// # use retour::{Result, static_detour};
+  /// # static_detour! {
+  /// #   static Test: fn();
+  /// # }
+  /// # fn main() -> Result<()> {
+  /// use std::cell::Cell;
+  /// let value = Cell::new(0);
+  /// unsafe { Test.initialize(|| {}, move || value.set(1))? };
+  /// # Ok(())
+  /// # }
+  /// ```
+  ///
   /// # Safety
   ///
   /// The caller must ensure `target` and the detour function have compatible
@@ -111,7 +127,7 @@ impl<T: Function> StaticDetour<T> {
   /// memory protection constraints.
   pub unsafe fn initialize<D>(&self, target: T, closure: D) -> Result<&Self>
   where
-    D: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + 'static,
+    D: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync + 'static,
     for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
     let mut detour = Box::new(GenericDetour::new(target, self.ffi)?);
@@ -171,17 +187,24 @@ impl<T: Function> StaticDetour<T> {
   }
 
   /// Changes the detour, regardless of whether the hook is enabled or not.
+  ///
+  /// The closure must be `Send + Sync` because it can be called concurrently
+  /// from multiple threads.
+  ///
+  /// Previously installed closures are intentionally leaked: a closure may
+  /// still be executing (for example when it replaces itself) when this method
+  /// returns, so freeing it here would cause a use-after-free.
   pub fn set_detour<C>(&self, closure: C)
   where
-    C: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + 'static,
+    C: for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync + 'static,
     for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
     let previous = self
       .closure
       .swap(Box::into_raw(Box::new(Box::new(closure))), Ordering::SeqCst);
-    if !previous.is_null() {
-      mem::drop(unsafe { Box::from_raw(previous) });
-    }
+    // The previous closure may still be executing on this or another thread;
+    // leaking it is the only safe option without hazard pointers / epochs.
+    let _ = previous;
   }
 
   /// Returns a reference to the generated trampoline.
@@ -195,7 +218,7 @@ impl<T: Function> StaticDetour<T> {
 
   /// Returns a transient reference to the active detour.
   #[doc(hidden)]
-  pub fn __detour(&self) -> &dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output>
+  pub fn __detour(&self) -> &(dyn for<'a> Fn<T::Arguments<'a>, Output = T::Output> + Send + Sync)
   where
     for<'a> <T as Function>::Arguments<'a>: Tuple,
   {
@@ -208,10 +231,10 @@ impl<T: Function> StaticDetour<T> {
 
 impl<T: Function> Drop for StaticDetour<T> {
   fn drop(&mut self) {
+    // The closure may still be executing on another thread; leak it rather
+    // than risking a use-after-free. See `set_detour`.
     let previous = self.closure.swap(ptr::null_mut(), Ordering::Relaxed);
-    if !previous.is_null() {
-      mem::drop(unsafe { Box::from_raw(previous) });
-    }
+    let _ = previous;
 
     let previous = self.detour.swap(ptr::null_mut(), Ordering::Relaxed);
     if !previous.is_null() {
