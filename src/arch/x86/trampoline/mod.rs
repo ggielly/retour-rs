@@ -1,5 +1,5 @@
-use self::disasm::*;
 pub use self::disasm::follow_entry_jumps;
+use self::disasm::*;
 use crate::arch::x86::thunk;
 use crate::error::{Error, Result};
 use crate::pic;
@@ -8,7 +8,8 @@ use iced_x86::{Decoder, DecoderOptions, Instruction};
 use std::{mem, slice};
 
 // An x86-64 instruction may be at most 15 bytes in length.
-// It consists of the following components in the given order, where the prefixes are at the least-significant (lowest) address in memory:
+// It consists of the following components in the given order, where the
+// prefixes are at the least-significant (lowest) address in memory:
 //    - Legacy prefixes (1-4 bytes, optional)
 //    - Opcode with prefixes (1-4 bytes, required)
 //    - ModR/M (1 byte, if required)
@@ -84,7 +85,8 @@ impl Builder {
       return Err(Error::NotExecutable);
     }
 
-    // Determine the maximum amount of bytes that can be safely read from the region
+    // Determine the maximum amount of bytes that can be safely read from the
+    // region
     let region_end = region.as_range().end;
     let max_safe_len = region_end.saturating_sub(target as usize);
 
@@ -114,8 +116,7 @@ impl Builder {
       let displacement_offset = decoder
         .get_constant_offsets(&instruction)
         .displacement_offset();
-      let thunk =
-        self.process_instruction(&instruction, instruction_bytes, displacement_offset)?;
+      let thunk = self.process_instruction(&instruction, instruction_bytes, displacement_offset)?;
 
       // If the trampoline displacement is larger than the target
       // function, all instructions will be displaced, and if there is
@@ -223,8 +224,7 @@ impl Builder {
         // location reported by the decoder (correctly handles trailing
         // immediates such as the is4 byte of vblendvps).
         let as_bytes: [u8; 4] = (adjusted_displacement as u32).to_ne_bytes();
-        bytes[displacement_offset..displacement_offset + as_bytes.len()]
-          .copy_from_slice(&as_bytes);
+        bytes[displacement_offset..displacement_offset + as_bytes.len()].copy_from_slice(&as_bytes);
         bytes
       },
       instruction.len(),
@@ -331,7 +331,7 @@ unsafe fn reads_return_address(address: usize) -> Result<bool> {
         return Ok(false);
       }
       Ok(read(offset + 2)? == 0x24 && read(offset + 3)? == 0xC3)
-    }
+    },
     _ => Ok(false),
   }
 }
@@ -361,7 +361,8 @@ mod tests {
   }
   #[test]
   fn prefixed_jcc_keeps_its_condition() {
-    // xor eax, eax; 3E 75 06 (DS-prefixed jne +6); mov eax, 1; ret; mov eax, 2; ret
+    // xor eax, eax; 3E 75 06 (DS-prefixed jne +6); mov eax, 1; ret; mov eax, 2;
+    // ret
     let bytes = [
       0x31, 0xC0, 0x3E, 0x75, 0x06, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3, 0xB8, 0x02, 0x00, 0x00,
       0x00, 0xC3,

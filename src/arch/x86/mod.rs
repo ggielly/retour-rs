@@ -1,6 +1,6 @@
 pub use self::patcher::Patcher;
-pub use self::trampoline::Trampoline;
 pub use self::trampoline::follow_entry_jumps;
+pub use self::trampoline::Trampoline;
 
 pub mod meta;
 mod patcher;
@@ -55,7 +55,12 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute::<usize, CRet>(branch_ret5 as *const () as usize), 5) }
+    unsafe {
+      detour_test(
+        mem::transmute::<usize, CRet>(branch_ret5 as *const () as usize),
+        5,
+      )
+    }
   }
 
   #[test]
@@ -75,7 +80,12 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute::<usize, CRet>(hotpatch_ret0 as *const () as usize + 5), 0) }
+    unsafe {
+      detour_test(
+        mem::transmute::<usize, CRet>(hotpatch_ret0 as *const () as usize + 5),
+        0,
+      )
+    }
   }
 
   #[test]
@@ -92,7 +102,12 @@ mod tests {
       );
     }
 
-    unsafe { detour_test(mem::transmute::<usize, CRet>(padding_after_ret0 as *const () as usize + 2), 0) }
+    unsafe {
+      detour_test(
+        mem::transmute::<usize, CRet>(padding_after_ret0 as *const () as usize + 2),
+        0,
+      )
+    }
   }
 
   #[test]

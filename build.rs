@@ -91,10 +91,7 @@ fn impl_hookable() {
           }
 
           let (vlist_arg, vlist_syntax) = if is_variadic {
-            (
-              quote! { std::ffi::VaList<'a>, },
-              quote! { ... },
-            )
+            (quote! { std::ffi::VaList<'a>, }, quote! { ... })
           } else {
             (quote! {}, quote! {})
           };
@@ -185,11 +182,8 @@ fn impl_hookable() {
     .collect::<Vec<_>>()
     .join("\n");
   let source = format!(
-    "mod impl_hookable {{\n\
-     #![allow(clippy::type_complexity, clippy::too_many_arguments)]\n\
-     use crate::*;\n\
-     {body}\n\
-     }}\n"
+    "mod impl_hookable {{\n#![allow(clippy::type_complexity, clippy::too_many_arguments)]\nuse \
+     crate::*;\n{body}\n}}\n"
   );
 
   let out = Path::new(&env::var_os("OUT_DIR").unwrap()).join("impl_hookable.rs");

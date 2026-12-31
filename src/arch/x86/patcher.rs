@@ -70,7 +70,8 @@ impl Patcher {
         let hot_patch = target as usize - jump_rel32_size;
         let hot_patch_area = slice::from_raw_parts(hot_patch as *const u8, jump_rel32_size);
 
-        // Ensure that the hot patch area only contains padding and is executable
+        // Ensure that the hot patch area only contains padding and is
+        // executable
         if !Self::is_code_padding(hot_patch_area)
           || !util::is_executable_address(hot_patch_area.as_ptr() as *const _)?
         {

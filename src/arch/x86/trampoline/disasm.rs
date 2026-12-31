@@ -44,7 +44,10 @@ impl InstructionExt for Instruction {
   /// Returns true if this instruction any type of a loop.
   fn is_loop(&self) -> bool {
     use Mnemonic::*;
-    matches!(self.mnemonic(), Loop | Loope | Loopne | Jecxz | Jcxz | Jrcxz)
+    matches!(
+      self.mnemonic(),
+      Loop | Loope | Loopne | Jecxz | Jcxz | Jrcxz
+    )
   }
 
   /// Returns true if this instruction is an unconditional jump.
@@ -94,8 +97,9 @@ pub unsafe fn follow_entry_jumps(mut target: *const ()) -> Result<*const ()> {
     }
 
     // Flat DS addressing is known; runtime register values are not.
-    let address =
-      instruction.virtual_address(0, 0, |register, _, _| (register == Register::DS).then_some(0));
+    let address = instruction.virtual_address(0, 0, |register, _, _| {
+      (register == Register::DS).then_some(0)
+    });
     match address {
       Some(slot) => target = util::read_unaligned(slot as *const usize)? as *const (),
       None => return Ok(target),

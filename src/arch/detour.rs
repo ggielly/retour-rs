@@ -57,7 +57,11 @@ impl Detour {
         detour,
         trampoline.prolog_size(),
       )?),
-      trampoline: Some(memory::allocate_pic(&mut pool, trampoline.emitter(), target)?),
+      trampoline: Some(memory::allocate_pic(
+        &mut pool,
+        trampoline.emitter(),
+        target,
+      )?),
       enabled: AtomicBool::default(),
       relay,
     })
@@ -94,8 +98,8 @@ impl Detour {
         .as_ref()
         .expect("trampoline should not be null")
         .as_ptr() as *const ())
-      .as_ref()
-      .expect("trampoline should not be null")
+        .as_ref()
+        .expect("trampoline should not be null")
     }
   }
 

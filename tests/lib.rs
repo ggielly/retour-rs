@@ -531,9 +531,8 @@ mod variadic {
   #[test]
   fn variadic() {
     unsafe {
-      let hook =
-        GenericDetour::<unsafe extern "C" fn(usize, ...) -> i32>::new(add, add_detour)
-          .expect("target or source is not usable for detouring");
+      let hook = GenericDetour::<unsafe extern "C" fn(usize, ...) -> i32>::new(add, add_detour)
+        .expect("target or source is not usable for detouring");
 
       assert_eq!(add(5, 1, 2, 3, 4, 5), 15);
       assert_eq!(hook.call_fn()(5, 1, 2, 3, 4, 5), 15);

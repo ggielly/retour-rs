@@ -1,7 +1,7 @@
 use proc_macro::TokenStream;
 use proc_macro_crate::{crate_name, FoundCrate};
 use quote::{format_ident, quote, ToTokens};
-use syn::{parse_macro_input, parse::Parse, Attribute, Ident, Token, TypeFnPtr, Visibility};
+use syn::{parse::Parse, parse_macro_input, Attribute, Ident, Token, TypeFnPtr, Visibility};
 
 fn retour_crate() -> proc_macro2::TokenStream {
   let name = match crate_name("retour-ng").or_else(|_| crate_name("retour")) {
