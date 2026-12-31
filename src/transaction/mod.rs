@@ -172,7 +172,7 @@ pub fn disable_all() -> Result<()> {
   })
 }
 
-unsafe fn apply_toggles(mut detours: Vec<(&Detour, bool)>) -> Result<()> {
+pub(crate) unsafe fn apply_toggles(mut detours: Vec<(&Detour, bool)>) -> Result<()> {
   let _pool = POOL.lock();
 
   detours.retain(|(detour, enabled)| detour.is_enabled() != *enabled);

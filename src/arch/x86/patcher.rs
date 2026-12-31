@@ -54,25 +54,6 @@ impl Patcher {
     self.overwrite_len
   }
 
-  /// Either patches or unpatches the function.
-  ///
-  /// Returns [`Error::TargetModified`] if the target bytes do not match the
-  /// state expected by this patcher (for example when another detour was
-  /// applied or removed on top of it).
-  pub unsafe fn toggle(&mut self, enable: bool) -> Result<()> {
-    let (expected, replacement) = if enable {
-      (&self.original_prolog, &self.detour_prolog)
-    } else {
-      (&self.detour_prolog, &self.original_prolog)
-    };
-    let patch_area = slice::from_raw_parts_mut(self.patch_area, self.patch_len);
-    if patch_area[..] != expected[..] {
-      return Err(Error::TargetModified);
-    }
-    patch_area.copy_from_slice(replacement);
-    Ok(())
-  }
-
   /// Returns the patch area for a function, consisting of a long jump and
   /// possibly a short jump.
   unsafe fn patch_area(target: *const (), prolog_size: usize) -> Result<(*mut u8, usize, usize)> {

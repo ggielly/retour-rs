@@ -196,29 +196,7 @@ impl Detour {
 
   /// Enables or disables the detour.
   unsafe fn toggle(&self, enabled: bool) -> Result<()> {
-    let _guard = memory::POOL.lock();
-
-    if self.enabled.load(Ordering::SeqCst) == enabled {
-      return Ok(());
-    }
-
-    // Runtime code is by default only read-execute
-    let _handle = {
-      let area = (*self.patcher.get()).area();
-      region::protect_with_handle(
-        area.as_ptr(),
-        area.len(),
-        region::Protection::READ_WRITE_EXECUTE,
-      )
-    }?;
-
-    // Copy either the detour or the original bytes of the function
-    (*self.patcher.get()).toggle(enabled)?;
-    if enabled {
-      self.pinned.store(true, Ordering::SeqCst);
-    }
-    self.enabled.store(enabled, Ordering::SeqCst);
-    Ok(())
+    crate::transaction::apply_toggles(vec![(self, enabled)])
   }
 }
 
