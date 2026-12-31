@@ -9,7 +9,7 @@ readme = "README.md"
 repository = "https://github.com/ggielly/retour-rs"
 version = "0.4.0-beta.1"
 edition = "2021"
-rust-version = "1.100.0"
+rust-version = "1.98.1"
 
 [lib]
 name = "retour"

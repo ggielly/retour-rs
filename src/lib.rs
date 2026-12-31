@@ -39,7 +39,7 @@
 //!
 //! ## Supported Versions
 //! This crate, with default features, will support the MSRV in `Cargo.toml`
-//! (currently 1.100.0). Certain features may require newer versions of the
+//! (currently 1.98.1). Certain features may require newer versions of the
 //! compiler, which will be documented here and in the docs. Any features
 //! that require the nightly compiler will always target the newest version.
 //!
@@ -52,7 +52,7 @@
 //!   ABI.
 //! - **unwind-abis**: Adds support for the `*-unwind` ABI variants (e.g.
 //!   `extern "C-unwind"`).
-//! - **c-variadic**: Required for hooking C variadic functions (e.g. `printf`).
+//! - **c-variadic**: Required for hooking C variadic functions (e.g. `printf`). *Requires 1.99.0 or greater*
 //! - **28-args**: Allows for detouring functions up to 28 arguments (default is
 //!   14)
 //! - **42-args**: Allows for detouring functions up to 42 arguments
