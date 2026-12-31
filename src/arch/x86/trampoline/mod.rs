@@ -3,7 +3,7 @@ pub use self::disasm::follow_entry_jumps;
 use crate::arch::x86::thunk;
 use crate::error::{Error, Result};
 use crate::pic;
-use iced_x86::{Decoder, DecoderOptions, Instruction, OpKind};
+use iced_x86::{Decoder, DecoderOptions, Instruction};
 use std::{mem, slice};
 
 // An x86-64 instruction may be at most 15 bytes in length.
@@ -96,20 +96,25 @@ impl Builder {
 
     let slice = unsafe { slice::from_raw_parts(std::hint::black_box(target), safe_len) };
 
-    let decoder = Decoder::with_ip(
+    let mut decoder = Decoder::with_ip(
       (mem::size_of::<usize>() * 8) as u32,
       slice,
       self.target as u64,
       DecoderOptions::NONE,
     );
-    for instruction in decoder {
+    while decoder.can_decode() {
+      let instruction = decoder.decode();
       if instruction.is_invalid() {
         break;
       }
       self.total_bytes_disassembled += instruction.len();
       let instr_offset = instruction.ip() as usize - (self.target as usize);
       let instruction_bytes = &slice[instr_offset..instr_offset + instruction.len()];
-      let thunk = self.process_instruction(&instruction, instruction_bytes)?;
+      let displacement_offset = decoder
+        .get_constant_offsets(&instruction)
+        .displacement_offset();
+      let thunk =
+        self.process_instruction(&instruction, instruction_bytes, displacement_offset)?;
 
       // If the trampoline displacement is larger than the target
       // function, all instructions will be displaced, and if there is
@@ -147,9 +152,15 @@ impl Builder {
     &mut self,
     instruction: &Instruction,
     instruction_bytes: &[u8],
+    displacement_offset: usize,
   ) -> Result<Box<dyn pic::Thunkable>> {
     if let Some(target) = instruction.rip_operand_target() {
-      return self.handle_rip_relative_instruction(instruction, instruction_bytes, target as usize);
+      return self.handle_rip_relative_instruction(
+        instruction,
+        instruction_bytes,
+        target as usize,
+        displacement_offset,
+      );
     } else if let Some(target) = instruction.relative_branch_target() {
       return self.handle_relative_branch(instruction, instruction_bytes, target as usize);
     } else if instruction.is_return() {
@@ -176,6 +187,7 @@ impl Builder {
     instruction: &Instruction,
     instruction_bytes: &[u8],
     target: usize,
+    displacement_offset: usize,
   ) -> Result<Box<dyn pic::Thunkable>> {
     let displacement = target
       .wrapping_sub(instruction.ip() as usize)
@@ -191,21 +203,6 @@ impl Builder {
     // These need to be captured by the closure
     let instruction_address = instruction.ip() as isize;
     let instruction_bytes = instruction_bytes.to_vec();
-    let immediate_size = instruction
-      .op_kinds()
-      .find_map(|kind| match kind {
-        OpKind::Immediate8 => Some(1),
-        OpKind::Immediate8_2nd => Some(1),
-        OpKind::Immediate16 => Some(2),
-        OpKind::Immediate32 => Some(4),
-        OpKind::Immediate64 => Some(8),
-        OpKind::Immediate8to16 => Some(1),
-        OpKind::Immediate8to32 => Some(1),
-        OpKind::Immediate8to64 => Some(1),
-        OpKind::Immediate32to64 => Some(4),
-        _ => None,
-      })
-      .unwrap_or(0);
 
     Ok(Box::new(pic::UnsafeThunk::new(
       move |offset| {
@@ -219,12 +216,14 @@ impl Builder {
           .wrapping_add(displacement);
         assert!(crate::arch::is_within_range(adjusted_displacement));
 
-        // The displacement value is placed at (instruction - disp32 - imm)
-        let index = instruction_bytes.len() - mem::size_of::<u32>() - immediate_size;
-
-        // Write the adjusted displacement offset to the operand
+        // Note: this assert can panic while holding the memory pool lock; it
+        // is replaced by an error in a follow-up fix.
+        // Write the adjusted displacement offset to the operand at the
+        // location reported by the decoder (correctly handles trailing
+        // immediates such as the is4 byte of vblendvps).
         let as_bytes: [u8; 4] = (adjusted_displacement as u32).to_ne_bytes();
-        bytes[index..index + as_bytes.len()].copy_from_slice(&as_bytes);
+        bytes[displacement_offset..displacement_offset + as_bytes.len()]
+          .copy_from_slice(&as_bytes);
         bytes
       },
       instruction.len(),
@@ -324,6 +323,24 @@ mod tests {
       let hook = crate::RawDetour::new(target.cast(), dummy as *const ()).unwrap();
       let original: extern "C" fn() -> i32 = std::mem::transmute(hook.trampoline());
       assert_eq!(original(), 1);
+    });
+  }
+
+  #[cfg(target_arch = "x86_64")]
+  #[test]
+  fn rip_relative_with_is4_relocates_displacement() {
+    // vblendvps xmm0, xmm1, [rip + 0x10], xmm2; ret
+    let bytes = [
+      0xC4, 0xE3, 0x71, 0x4A, 0x05, 0x10, 0x00, 0x00, 0x00, 0x20, 0xC3,
+    ];
+    with_code(&bytes, |target| unsafe {
+      let expected = target as u64 + 10 + 0x10;
+      let trampoline = Trampoline::new(target.cast(), 10).unwrap();
+      let base = (target as usize + 0x1000) as *const ();
+      let emitted = trampoline.emitter().emit(base);
+      let mut decoder = Decoder::with_ip(usize::BITS, &emitted, base as u64, DecoderOptions::NONE);
+      let instruction = decoder.decode();
+      assert_eq!(instruction.memory_displacement64(), expected);
     });
   }
 }
