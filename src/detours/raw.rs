@@ -63,6 +63,17 @@ impl RawDetour {
     Detour::new(target, detour).map(RawDetour)
   }
 
+  /// Resolves an exported function by module and symbol name and hooks it.
+  ///
+  /// # Safety
+  ///
+  /// Same requirements as [`RawDetour::new`]: `detour` must have a signature
+  /// compatible with the resolved function.
+  pub unsafe fn new_api(module: &str, symbol: &str, detour: *const ()) -> Result<Self> {
+    let target = crate::resolve_symbol(module, symbol)?;
+    Self::new(target, detour)
+  }
+
   /// Leaks the detour without disabling it or freeing its trampoline.
   ///
   /// The target stays redirected (if it was enabled) and the trampoline stays

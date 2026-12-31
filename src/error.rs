@@ -30,6 +30,10 @@ pub enum Error {
   TargetModified,
   /// A thread could not be suspended, resumed, or relocated safely.
   ThreadOperationFailed,
+  /// The requested module could not be loaded or found.
+  ModuleNotFound,
+  /// The requested symbol was not found in the module.
+  FunctionNotFound,
   /// A memory operation failed.
   RegionFailure(region::Error),
 }
@@ -59,6 +63,8 @@ impl fmt::Display for Error {
       Error::ThreadOperationFailed => {
         write!(f, "Failed to suspend, resume, or relocate a thread")
       },
+      Error::ModuleNotFound => write!(f, "Module could not be found"),
+      Error::FunctionNotFound => write!(f, "Function was not found in the module"),
       Error::RegionFailure(ref error) => write!(f, "{}", error),
     }
   }

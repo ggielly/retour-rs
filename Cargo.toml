@@ -70,8 +70,12 @@ windows-sys = { version = "0.101", features = [
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Kernel",
+  "Win32_System_LibraryLoader",
   "Win32_System_Threading",
 ] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"
 
 [target."cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))".dependencies.iced-x86]
 version = "1.23"

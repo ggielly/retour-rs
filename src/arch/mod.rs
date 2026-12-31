@@ -31,6 +31,7 @@ cfg_if! {
     if #[cfg(any(target_arch = "x86", target_arch = "x86_64"))] {
         mod x86;
         use self::x86::{Patcher, Trampoline, meta, follow_entry_jumps};
+        pub(crate) use self::x86::follow_entry_jumps as follow_entry_jumps_crate;
     } else {
         // TODO: Implement ARM/AARCH64/MIPS support!
     }
