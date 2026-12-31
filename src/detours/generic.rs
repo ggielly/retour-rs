@@ -121,6 +121,11 @@ impl<T: Function> GenericDetour<T> {
     self.detour.is_enabled()
   }
 
+  /// Returns the resolved target address (after following entry jumps).
+  pub fn target(&self) -> *const () {
+    self.detour.target()
+  }
+
   /// Returns a reference to the generated trampoline.
   pub fn trampoline(&self) -> &() {
     self.detour.trampoline()

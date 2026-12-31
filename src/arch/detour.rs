@@ -173,6 +173,11 @@ impl Detour {
     self.enabled.load(Ordering::SeqCst)
   }
 
+  /// Returns the resolved target address (after following entry jumps).
+  pub fn target(&self) -> *const () {
+    self.target as *const ()
+  }
+
   /// Leaks the detour without disabling it or freeing its trampoline.
   ///
   /// Use this when calls may still be executing through the target or its

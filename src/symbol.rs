@@ -55,5 +55,14 @@ fn resolve(_module: &str, _symbol: &str) -> Result<*const ()> {
 /// are not loaded yet are loaded first.
 pub fn resolve_symbol(module: &str, symbol: &str) -> Result<*const ()> {
   let address = resolve(module, symbol)?;
-  unsafe { crate::arch::follow_entry_jumps_crate(address) }
+  unsafe { code_from_pointer(address) }
+}
+
+/// Follows entry jumps and thunks to the final target of a code pointer.
+///
+/// # Safety
+///
+/// `pointer` must point to readable, executable memory.
+pub unsafe fn code_from_pointer(pointer: *const ()) -> Result<*const ()> {
+  crate::arch::follow_entry_jumps_crate(pointer)
 }

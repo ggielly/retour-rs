@@ -105,7 +105,7 @@
 pub use arch::{allocation_distance, set_allocation_distance, set_retain_pools};
 pub use detours::*;
 pub use error::{Error, Result};
-pub use symbol::resolve_symbol;
+pub use symbol::{code_from_pointer, resolve_symbol};
 pub use transaction::{disable_all, enable_all, Transaction, Transactional};
 extern crate self as retour;
 #[cfg(feature = "static-detour")]

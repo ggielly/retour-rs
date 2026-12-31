@@ -120,6 +120,11 @@ impl RawDetour {
     self.0.is_enabled()
   }
 
+  /// Returns the resolved target address (after following entry jumps).
+  pub fn target(&self) -> *const () {
+    self.0.target()
+  }
+
   /// Returns a reference to the generated trampoline.
   pub fn trampoline(&self) -> &() {
     self.0.trampoline()
