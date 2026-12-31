@@ -107,7 +107,9 @@ pub use detours::*;
 pub use error::{Error, Result};
 pub use module::{enumerate_exports, enumerate_modules, find_module, ExportInfo, ModuleInfo};
 pub use symbol::{code_from_pointer, resolve_symbol};
-pub use transaction::{disable_all, enable_all, Transaction, Transactional};
+pub use transaction::{
+  disable_all, disable_all_with_id, enable_all, enable_all_with_id, Transaction, Transactional,
+};
 extern crate self as retour;
 #[cfg(feature = "static-detour")]
 /// A macro for defining static, type-safe detours.

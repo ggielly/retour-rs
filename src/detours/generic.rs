@@ -69,7 +69,20 @@ impl<T: Function> GenericDetour<T> {
     T: HookableWith<D>,
     D: Function,
   {
-    Detour::new(target.to_ptr(), detour.to_ptr()).map(|detour| {
+    Self::new_with_id(0, target, detour)
+  }
+
+  /// Creates a detour tagged with an identifier, used by the group helpers.
+  ///
+  /// # Safety
+  ///
+  /// Same requirements as [`GenericDetour::new`].
+  pub unsafe fn new_with_id<D>(hook_id: usize, target: T, detour: D) -> Result<Self>
+  where
+    T: HookableWith<D>,
+    D: Function,
+  {
+    Detour::new_with_id(hook_id, target.to_ptr(), detour.to_ptr()).map(|detour| {
       let detour = Box::new(detour);
       crate::hooks::register(&*detour as *const Detour as usize);
       GenericDetour {
@@ -77,6 +90,11 @@ impl<T: Function> GenericDetour<T> {
         detour,
       }
     })
+  }
+
+  /// Returns the identifier this detour was created with.
+  pub fn hook_id(&self) -> usize {
+    self.detour.hook_id()
   }
 
   /// Leaks the detour without disabling it or freeing its trampoline.

@@ -60,11 +60,25 @@ impl RawDetour {
   /// still be executing at that point; use [`RawDetour::leak`] to leave it
   /// installed instead.
   pub unsafe fn new(target: *const (), detour: *const ()) -> Result<Self> {
-    Detour::new(target, detour).map(|detour| {
+    Self::new_with_id(0, target, detour)
+  }
+
+  /// Creates a detour tagged with an identifier, used by the group helpers.
+  ///
+  /// # Safety
+  ///
+  /// Same requirements as [`RawDetour::new`].
+  pub unsafe fn new_with_id(hook_id: usize, target: *const (), detour: *const ()) -> Result<Self> {
+    Detour::new_with_id(hook_id, target, detour).map(|detour| {
       let detour = Box::new(detour);
       crate::hooks::register(&*detour as *const Detour as usize);
       RawDetour(detour)
     })
+  }
+
+  /// Returns the identifier this detour was created with.
+  pub fn hook_id(&self) -> usize {
+    self.0.hook_id()
   }
 
   /// Resolves an exported function by module and symbol name and hooks it.

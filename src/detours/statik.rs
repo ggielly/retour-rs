@@ -127,7 +127,20 @@ impl<T: Function> StaticDetour<T> {
   where
     D: IntoClosure<T> + Send + Sync + 'static,
   {
-    let mut detour = Box::new(GenericDetour::new(target, self.ffi)?);
+    self.initialize_with_id(0, target, closure)
+  }
+
+  /// Initializes the detour tagged with an identifier, used by the group
+  /// helpers.
+  ///
+  /// # Safety
+  ///
+  /// Same requirements as [`StaticDetour::initialize`].
+  pub unsafe fn initialize_with_id<D>(&self, hook_id: usize, target: T, closure: D) -> Result<&Self>
+  where
+    D: IntoClosure<T> + Send + Sync + 'static,
+  {
+    let mut detour = Box::new(GenericDetour::new_with_id(hook_id, target, self.ffi)?);
     if self
       .detour
       .compare_exchange(
@@ -144,6 +157,11 @@ impl<T: Function> StaticDetour<T> {
     self.set_detour(closure);
     mem::forget(detour);
     Ok(self)
+  }
+
+  /// Returns the identifier this detour was created with.
+  pub fn hook_id(&self) -> Option<usize> {
+    self.inner().map(|detour| detour.hook_id())
   }
 
   /// Enables the detour.

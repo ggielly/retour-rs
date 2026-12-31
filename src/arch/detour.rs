@@ -16,6 +16,7 @@ pub struct Detour {
   enabled: AtomicBool,
   pinned: AtomicBool,
   target: usize,
+  hook_id: usize,
   mappings: Vec<arch::InstructionMapping>,
 }
 
@@ -34,7 +35,12 @@ pub(crate) struct PreparedToggle {
 }
 
 impl Detour {
-  pub unsafe fn new(target: *const (), detour: *const ()) -> Result<Self> {
+  /// Creates a detour tagged with an identifier, used by the group helpers.
+  ///
+  /// # Safety
+  ///
+  /// Same requirements as [`Detour::new`].
+  pub unsafe fn new_with_id(hook_id: usize, target: *const (), detour: *const ()) -> Result<Self> {
     if target == detour {
       Err(Error::SameAddress)?;
     }
@@ -98,6 +104,7 @@ impl Detour {
       enabled: AtomicBool::default(),
       pinned: AtomicBool::default(),
       target: target as usize,
+      hook_id,
       mappings,
       relay: relay.map(|relay| alloc::ExecutableMemory::new(allocator, relay)),
     })
@@ -184,6 +191,11 @@ impl Detour {
   /// Returns the resolved target address (after following entry jumps).
   pub fn target(&self) -> *const () {
     self.target as *const ()
+  }
+
+  /// Returns the identifier this detour was created with.
+  pub fn hook_id(&self) -> usize {
+    self.hook_id
   }
 
   /// Leaks the detour without disabling it or freeing its trampoline.

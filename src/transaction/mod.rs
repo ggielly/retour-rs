@@ -153,21 +153,41 @@ impl Default for Transaction<'_> {
 
 /// Enables every live detour in a single atomic transaction.
 pub fn enable_all() -> Result<()> {
-  crate::hooks::with_hooks(|hooks| {
-    let detours: Vec<(&Detour, bool)> = hooks
-      .iter()
-      .map(|&hook| (unsafe { &*(hook as *const Detour) }, true))
-      .collect();
-    unsafe { apply_toggles(detours) }
-  })
+  enable_matching(None)
 }
 
 /// Disables every live detour in a single atomic transaction.
 pub fn disable_all() -> Result<()> {
+  disable_matching(None)
+}
+
+/// Enables every live detour with the given identifier in a single atomic
+/// transaction.
+pub fn enable_all_with_id(hook_id: usize) -> Result<()> {
+  enable_matching(Some(hook_id))
+}
+
+/// Disables every live detour with the given identifier in a single atomic
+/// transaction.
+pub fn disable_all_with_id(hook_id: usize) -> Result<()> {
+  disable_matching(Some(hook_id))
+}
+
+fn enable_matching(hook_id: Option<usize>) -> Result<()> {
+  apply_matching(hook_id, true)
+}
+
+fn disable_matching(hook_id: Option<usize>) -> Result<()> {
+  apply_matching(hook_id, false)
+}
+
+fn apply_matching(hook_id: Option<usize>, enabled: bool) -> Result<()> {
   crate::hooks::with_hooks(|hooks| {
     let detours: Vec<(&Detour, bool)> = hooks
       .iter()
-      .map(|&hook| (unsafe { &*(hook as *const Detour) }, false))
+      .map(|&hook| unsafe { &*(hook as *const Detour) })
+      .filter(|detour| hook_id.is_none_or(|id| detour.hook_id() == id))
+      .map(|detour| (detour, enabled))
       .collect();
     unsafe { apply_toggles(detours) }
   })
