@@ -5,10 +5,9 @@
 use std::error::Error;
 use std::mem::size_of;
 use std::os::raw::c_void;
-use std::ptr::null;
 
-use windows::core::{Interface, HRESULT, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{GetLastError, BOOL, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::core::{BOOL, Interface, HRESULT, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{GetLastError, HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -22,11 +21,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use retour::static_detour;
 
 static_detour! {
-    static PresentHook:  unsafe extern "system" fn(*mut c_void, u32, u32) -> HRESULT;
+    static PresentHook:  unsafe extern "system" fn(*mut c_void, u32, DXGI_PRESENT) -> HRESULT;
 }
 
 #[allow(non_snake_case)]
-fn present(This: *mut c_void, SyncInterval: u32, Flags: u32) -> HRESULT {
+fn present(This: *mut c_void, SyncInterval: u32, Flags: DXGI_PRESENT) -> HRESULT {
   println!("present");
   unsafe { PresentHook.call(This, SyncInterval, Flags) }
 }
@@ -35,12 +34,12 @@ fn present(This: *mut c_void, SyncInterval: u32, Flags: u32) -> HRESULT {
 #[allow(non_snake_case)]
 pub extern "system" fn DllMain(module: HMODULE, call_reason: u32, _reserved: *mut c_void) -> BOOL {
   unsafe {
-    DisableThreadLibraryCalls(module);
+    let _ = DisableThreadLibraryCalls(module);
   }
 
   if call_reason == DLL_PROCESS_ATTACH {
     unsafe {
-      AllocConsole();
+      let _ = AllocConsole();
     }
 
     std::thread::spawn(|| unsafe {
@@ -85,12 +84,12 @@ unsafe fn get_render_window() -> (WNDCLASSEXW, HWND) {
     lpfnWndProc: Some(window_proc),
     cbClsExtra: 0,
     cbWndExtra: 0,
-    hInstance: GetModuleHandleW(None).unwrap(),
+    hInstance: GetModuleHandleW(None).unwrap().into(),
     hIcon: HICON::default(),
     hCursor: HCURSOR::default(),
     hbrBackground: HBRUSH::default(),
-    lpszMenuName: PCWSTR(null()),
-    lpszClassName: PCWSTR(window_class_name.as_wide().as_ptr()),
+    lpszMenuName: PCWSTR::null(),
+    lpszClassName: PCWSTR(window_class_name.as_ptr()),
     hIconSm: HICON::default(),
   };
 
@@ -99,17 +98,18 @@ unsafe fn get_render_window() -> (WNDCLASSEXW, HWND) {
   let hwnd = CreateWindowExW(
     WINDOW_EX_STYLE::default(),
     window_class.lpszClassName,
-    PCWSTR(HSTRING::from("DxHookWindowClass").as_wide().as_ptr()),
+    window_class.lpszClassName,
     WS_OVERLAPPEDWINDOW,
     0,
     0,
     100,
     100,
-    HWND::default(),
-    HMENU::default(),
-    window_class.hInstance,
     None,
-  );
+    None,
+    Some(window_class.hInstance),
+    None,
+  )
+  .unwrap();
 
   (window_class, hwnd)
 }
@@ -165,18 +165,19 @@ unsafe fn get_d3d11_vtables() -> *const IDXGISwapChain_Vtbl {
   let swapchain = out_swapchain.unwrap();
   let swapchain_vtbl: &IDXGISwapChain_Vtbl = swapchain.vtable();
 
-  if !CloseWindow(hwnd).as_bool() {
+  if CloseWindow(hwnd).is_err() {
     println!("Failed to close window. Error: {:?}", GetLastError());
   }
-  if !DestroyWindow(hwnd).as_bool() {
+  if DestroyWindow(hwnd).is_err() {
     println!("Failed to destroy window. Error: {:?}", GetLastError());
   }
   // Needs fresh pointer to class name (else error 1411) + call DestroyWindow first (else error 1412)
-  if !UnregisterClassW(
-    PCWSTR(HSTRING::from("DxHookWindowClass").as_wide().as_ptr()),
-    window_class.hInstance,
+  let window_class_name = HSTRING::from("DxHookWindowClass");
+  if UnregisterClassW(
+    PCWSTR(window_class_name.as_ptr()),
+    Some(window_class.hInstance),
   )
-  .as_bool()
+  .is_err()
   {
     println!(
       "Failed to unregister window class. Error: {:?}",

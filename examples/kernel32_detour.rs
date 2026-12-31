@@ -6,9 +6,9 @@ use std::{ffi::CStr, os::raw::c_void};
 use once_cell::sync::Lazy;
 use retour::GenericDetour;
 use windows::{
-  core::PCSTR,
+  core::{BOOL, PCSTR},
   Win32::{
-    Foundation::{BOOL, HANDLE, HMODULE},
+    Foundation::{HANDLE, HMODULE},
     System::{
       LibraryLoader::{GetProcAddress, LoadLibraryA},
       SystemServices::{
@@ -21,7 +21,8 @@ type fn_LoadLibraryA = extern "system" fn(PCSTR) -> HMODULE;
 
 static hook_LoadLibraryA: Lazy<GenericDetour<fn_LoadLibraryA>> = Lazy::new(|| {
   let library_handle = unsafe { LoadLibraryA(PCSTR(c"kernel32.dll".as_ptr() as _)) }.unwrap();
-  let address = unsafe { GetProcAddress(library_handle, PCSTR(c"LoadLibraryA".as_ptr() as _)) };
+  let address = unsafe { GetProcAddress(library_handle, PCSTR(c"LoadLibraryA".as_ptr() as _)) }
+    .expect("could not find 'LoadLibraryA' address");
   let ori: fn_LoadLibraryA = unsafe { std::mem::transmute(address) };
   unsafe { GenericDetour::new(ori, our_LoadLibraryA).unwrap() }
 });
@@ -33,7 +34,7 @@ extern "system" fn our_LoadLibraryA(lpFileName: PCSTR) -> HMODULE {
   let ret_val = hook_LoadLibraryA.call(lpFileName);
   println!(
     "our_LoadLibraryA lpFileName = {:?} ret_val = {:#X}",
-    file_name, ret_val.0
+    file_name, ret_val.0 as usize
   );
   unsafe { hook_LoadLibraryA.enable().unwrap() };
   ret_val
