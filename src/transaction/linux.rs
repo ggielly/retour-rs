@@ -11,6 +11,7 @@ const STATE_PENDING: u8 = 1;
 const STATE_PARKED: u8 = 2;
 const STATE_RELEASED: u8 = 3;
 const STATE_DONE: u8 = 4;
+const SUSPEND_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct Entry {
   tid: AtomicI32,
@@ -31,7 +32,6 @@ impl Entry {
 }
 
 static ENTRIES: OnceLock<Box<[Entry]>> = OnceLock::new();
-static HANDLER_INSTALLED: OnceLock<()> = OnceLock::new();
 
 fn entries() -> &'static [Entry] {
   ENTRIES.get_or_init(|| {
@@ -40,6 +40,10 @@ fn entries() -> &'static [Entry] {
       .collect::<Vec<_>>()
       .into_boxed_slice()
   })
+}
+
+fn signal_number() -> c_int {
+  libc::SIGRTMIN()
 }
 
 unsafe extern "C" fn signal_handler(
@@ -52,57 +56,41 @@ unsafe extern "C" fn signal_handler(
     return;
   };
   for entry in entries.iter() {
-    if entry.tid.load(Ordering::Acquire) == tid {
-      if entry.state.load(Ordering::Acquire) == STATE_PENDING {
-        entry.ucontext.store(ucontext as usize, Ordering::Release);
-        if entry
-          .state
-          .compare_exchange(
-            STATE_PENDING,
-            STATE_PARKED,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-          )
-          .is_ok()
-        {
-          while entry.state.load(Ordering::Acquire) == STATE_PARKED {
-            libc::sched_yield();
-          }
-          entry.state.store(STATE_DONE, Ordering::Release);
-        }
-      }
+    if entry.tid.load(Ordering::Acquire) != tid {
+      continue;
+    }
+    if entry.state.load(Ordering::Acquire) != STATE_PENDING {
       return;
     }
+    entry.ucontext.store(ucontext as usize, Ordering::Release);
+    if entry
+      .state
+      .compare_exchange(
+        STATE_PENDING,
+        STATE_PARKED,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+      )
+      .is_err()
+    {
+      return;
+    }
+    while entry.state.load(Ordering::Acquire) == STATE_PARKED {
+      libc::sched_yield();
+    }
+    entry.state.store(STATE_DONE, Ordering::Release);
+    return;
   }
 }
 
-fn signal_number() -> c_int {
-  libc::SIGRTMIN()
-}
-
-fn install_handler() -> Result<()> {
-  HANDLER_INSTALLED.get_or_init(|| {
-    unsafe {
-      let mut action: libc::sigaction = std::mem::zeroed();
-      action.sa_sigaction = signal_handler as usize;
-      action.sa_flags = libc::SA_SIGINFO;
-      libc::sigemptyset(&mut action.sa_mask);
-      let signal = signal_number();
-      if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
-        // Mark as installed anyway; suspend will fail when sending signals if
-        // needed. Better to report at signal setup time below.
-      }
-    }
-  });
-  let signal = signal_number();
-  unsafe {
-    let mut action: libc::sigaction = std::mem::zeroed();
-    action.sa_sigaction = signal_handler as usize;
-    action.sa_flags = libc::SA_SIGINFO;
-    libc::sigemptyset(&mut action.sa_mask);
-    if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
-      return Err(Error::ThreadOperationFailed);
-    }
+unsafe fn install_handler() -> Result<()> {
+  let mut action: libc::sigaction = std::mem::zeroed();
+  let handler: unsafe extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void) = signal_handler;
+  action.sa_sigaction = handler as usize;
+  action.sa_flags = libc::SA_SIGINFO;
+  libc::sigemptyset(&mut action.sa_mask);
+  if libc::sigaction(signal_number(), &action, std::ptr::null_mut()) != 0 {
+    return Err(Error::ThreadOperationFailed);
   }
   Ok(())
 }
@@ -135,7 +123,8 @@ unsafe fn for_each_tid(mut f: impl FnMut(i32) -> Result<()>) -> Result<()> {
   }
 
   let mut buffer = [0u8; 4096];
-  let result = loop {
+  let mut result = Ok(());
+  'outer: loop {
     let count = libc::syscall(
       libc::SYS_getdents64,
       fd as libc::c_long,
@@ -143,35 +132,34 @@ unsafe fn for_each_tid(mut f: impl FnMut(i32) -> Result<()>) -> Result<()> {
       buffer.len() as libc::c_long,
     );
     if count < 0 {
-      let error = std::io::Error::last_os_error();
-      if error.raw_os_error() == Some(libc::EINTR) {
+      if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
         continue;
       }
-      break Err(Error::ThreadOperationFailed);
+      result = Err(Error::ThreadOperationFailed);
+      break;
     }
     if count == 0 {
-      break Ok(());
+      break;
     }
 
-    let mut offset = 0usize;
     let count = count as usize;
+    let mut offset = 0usize;
     while offset + 19 <= count {
-      let record_len =
-        u16::from_ne_bytes([buffer[offset + 16], buffer[offset + 17]]) as usize;
-      if record_len == 0 || offset + record_len > count {
-        break;
+      let record_len = u16::from_ne_bytes([buffer[offset + 16], buffer[offset + 17]]) as usize;
+      if record_len < 19 || offset + record_len > count {
+        result = Err(Error::ThreadOperationFailed);
+        break 'outer;
       }
       let name = &buffer[offset + 19..offset + record_len];
       if let Some(tid) = parse_tid(name) {
         if let Err(error) = f(tid) {
-          break 'outer: {
-            break Err(error);
-          }
+          result = Err(error);
+          break 'outer;
         }
       }
       offset += record_len;
     }
-  };
+  }
 
   libc::close(fd);
   result
@@ -181,7 +169,7 @@ fn current_tid() -> i32 {
   unsafe { libc::syscall(libc::SYS_gettid) as i32 }
 }
 
-fn clear_entries(entries: &[Entry]) {
+unsafe fn clear_entries(entries: &[Entry]) {
   for entry in entries {
     entry.tid.store(0, Ordering::Release);
     entry.state.store(STATE_EMPTY, Ordering::Release);
@@ -190,35 +178,34 @@ fn clear_entries(entries: &[Entry]) {
   }
 }
 
-fn release_and_reset(entries: &[Entry]) {
-  for entry in entries {
-    let state = entry.state.load(Ordering::Acquire);
-    if state == STATE_PARKED || state == STATE_PENDING {
-      entry.state.store(STATE_RELEASED, Ordering::Release);
-    }
+unsafe fn release_entry(entry: &Entry) {
+  let state = entry.state.load(Ordering::Acquire);
+  if state == STATE_PARKED || state == STATE_PENDING {
+    entry.state.store(STATE_RELEASED, Ordering::Release);
   }
+}
+
+/// Wakes parked handlers and waits until they have finished touching the
+/// entries before clearing them.
+unsafe fn release_and_clear(entries: &[Entry]) {
   for entry in entries {
-    let tid = entry.tid.load(Ordering::Acquire);
-    if tid == 0 {
-      continue;
-    }
-    if entry.state.load(Ordering::Acquire) == STATE_PARKED {
-      entry.state.store(STATE_RELEASED, Ordering::Release);
-    }
+    release_entry(entry);
   }
-  // Give parked handlers a chance to observe RELEASED and finish before
-  // clearing the entries. Timed-out pending signals are left to ignore the
-  // entry (handler checks STATE_PENDING).
   let deadline = Instant::now() + Duration::from_millis(100);
   for entry in entries {
-    let tid = entry.tid.load(Ordering::Acquire);
-    if tid == 0 {
+    if entry.tid.load(Ordering::Acquire) == 0 {
       continue;
     }
-    while entry.state.load(Ordering::Acquire) == STATE_PARKED
-      && Instant::now() < deadline
-    {
-      unsafe { libc::sched_yield() };
+    loop {
+      match entry.state.load(Ordering::Acquire) {
+        STATE_PARKED | STATE_PENDING | STATE_RELEASED => {
+          if Instant::now() >= deadline {
+            break;
+          }
+          libc::sched_yield();
+        },
+        _ => break,
+      }
     }
   }
   clear_entries(entries);
@@ -228,26 +215,24 @@ pub(crate) struct SuspendedThreads;
 
 impl SuspendedThreads {
   pub(crate) unsafe fn suspend() -> Result<Self> {
-    entries();
+    let entries = entries();
     install_handler()?;
-    let entries = ENTRIES.get().ok_or(Error::ThreadOperationFailed)?;
     clear_entries(entries);
 
     let pid = libc::getpid();
     let self_tid = current_tid();
     let signal = signal_number();
-    let deadline = Instant::now() + Duration::from_secs(1);
-    let mut first_scan = true;
+    let deadline = Instant::now() + SUSPEND_TIMEOUT;
 
+    // Suspend every thread, then enumerate again and repeat until a scan finds
+    // no new thread. Entries stay allocated until resume.
     loop {
       let mut added = false;
-      let scan_result = for_each_tid(|tid| {
-        if tid == self_tid {
-          return Ok(());
-        }
-        if entries
-          .iter()
-          .any(|entry| entry.tid.load(Ordering::Acquire) == tid)
+      let scan = for_each_tid(|tid| {
+        if tid == self_tid
+          || entries
+            .iter()
+            .any(|entry| entry.tid.load(Ordering::Acquire) == tid)
         {
           return Ok(());
         }
@@ -267,9 +252,10 @@ impl SuspendedThreads {
         );
         if result < 0 {
           let error = std::io::Error::last_os_error();
-          slot.tid.store(0, Ordering::Release);
-          slot.state.store(STATE_EMPTY, Ordering::Release);
           if error.raw_os_error() == Some(libc::ESRCH) {
+            // The thread exited before the signal was sent.
+            slot.state.store(STATE_EMPTY, Ordering::Release);
+            slot.tid.store(0, Ordering::Release);
             return Ok(());
           }
           return Err(Error::ThreadOperationFailed);
@@ -277,57 +263,75 @@ impl SuspendedThreads {
         added = true;
         Ok(())
       });
-      if let Err(error) = scan_result {
-        release_and_reset(entries);
+
+      if let Err(error) = scan {
+        release_and_clear(entries);
         return Err(error);
       }
 
-      // Wait until every signalled thread is parked in the handler.
-      loop {
-        let mut pending = false;
-        for entry in entries {
-          if entry.tid.load(Ordering::Acquire) == 0 {
-            continue;
+      if added {
+        loop {
+          let mut pending = false;
+          for entry in entries {
+            let tid = entry.tid.load(Ordering::Acquire);
+            if tid == 0 {
+              continue;
+            }
+            match entry.state.load(Ordering::Acquire) {
+              STATE_PENDING => {
+                // If the thread disappeared before handling the signal,
+                // stop waiting for it.
+                let alive = libc::syscall(
+                  libc::SYS_tgkill,
+                  pid as libc::c_long,
+                  tid as libc::c_long,
+                  0,
+                );
+                if alive < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+                {
+                  entry.state.store(STATE_EMPTY, Ordering::Release);
+                  entry.tid.store(0, Ordering::Release);
+                } else {
+                  pending = true;
+                }
+              },
+              STATE_PARKED => {},
+              STATE_EMPTY => {},
+              STATE_RELEASED | STATE_DONE => {
+                // A previous transaction/release; should not happen.
+                entry.state.store(STATE_EMPTY, Ordering::Release);
+                entry.tid.store(0, Ordering::Release);
+              },
+              _ => pending = true,
+            }
           }
-          match entry.state.load(Ordering::Acquire) {
-            STATE_PENDING => pending = true,
-            STATE_PARKED | STATE_RELEASED | STATE_DONE | STATE_EMPTY => {},
-            _ => pending = true,
+          if !pending {
+            break;
           }
+          if Instant::now() >= deadline {
+            release_and_clear(entries);
+            return Err(Error::ThreadOperationFailed);
+          }
+          libc::sched_yield();
         }
-        if !pending {
-          break;
-        }
-        if Instant::now() >= deadline {
-          release_and_reset(entries);
-          return Err(Error::ThreadOperationFailed);
-        }
-        libc::sched_yield();
       }
 
-      // Re-scan after all threads are parked to ensure no thread appeared
-      // between the previous scan and the last suspension.
-      if !added && !first_scan {
-        break;
-      }
-      first_scan = false;
-      // A new scan may find newly created threads; loop and suspend them.
-      let mut any_new = false;
-      let scan_result = for_each_tid(|tid| {
+      let mut found_new = false;
+      let scan = for_each_tid(|tid| {
         if tid != self_tid
           && !entries
             .iter()
             .any(|entry| entry.tid.load(Ordering::Acquire) == tid)
         {
-          any_new = true;
+          found_new = true;
         }
         Ok(())
       });
-      if let Err(error) = scan_result {
-        release_and_reset(entries);
+      if let Err(error) = scan {
+        release_and_clear(entries);
         return Err(error);
       }
-      if !added && !any_new {
+      if !found_new {
         break;
       }
     }
@@ -336,14 +340,13 @@ impl SuspendedThreads {
   }
 
   pub(crate) unsafe fn relocate(&mut self, patches: &[ThreadPatch]) -> Result<()> {
-    let entries = ENTRIES.get().ok_or(Error::ThreadOperationFailed)?;
+    let entries = entries();
 
-    // Validate all contexts before modifying any of them.
+    // Validate every context before modifying any of them.
     for entry in entries {
-      if entry.tid.load(Ordering::Acquire) == 0 {
-        continue;
-      }
-      if entry.state.load(Ordering::Acquire) != STATE_PARKED {
+      if entry.tid.load(Ordering::Acquire) == 0
+        || entry.state.load(Ordering::Acquire) != STATE_PARKED
+      {
         continue;
       }
       let context = entry.ucontext.load(Ordering::Acquire);
@@ -370,21 +373,29 @@ impl SuspendedThreads {
   }
 
   pub(crate) unsafe fn resume(self) -> Result<()> {
-    let entries = ENTRIES.get().ok_or(Error::ThreadOperationFailed)?;
+    let entries = entries();
     for entry in entries {
-      if entry.state.load(Ordering::Acquire) == STATE_PARKED {
-        entry.state.store(STATE_RELEASED, Ordering::Release);
-      }
+      release_entry(entry);
     }
+    // Wait for the parked handlers to return before the entries can be
+    // cleared and reused by another transaction.
     let deadline = Instant::now() + Duration::from_millis(500);
     for entry in entries {
       if entry.tid.load(Ordering::Acquire) == 0 {
         continue;
       }
-      while entry.state.load(Ordering::Acquire) == STATE_PARKED
-        && Instant::now() < deadline
-      {
-        libc::sched_yield();
+      loop {
+        match entry.state.load(Ordering::Acquire) {
+          STATE_PARKED | STATE_RELEASED => {
+            if Instant::now() >= deadline {
+              return Err(Error::ThreadOperationFailed);
+            }
+            libc::sched_yield();
+          },
+          STATE_DONE | STATE_EMPTY => break,
+          STATE_PENDING => break,
+          _ => break,
+        }
       }
     }
     clear_entries(entries);
