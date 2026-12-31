@@ -68,13 +68,14 @@ impl Patcher {
         // A small jump relies on there being a hot patch area above the
         // function, that consists of at least 5 bytes (a rel32 jump).
         let hot_patch = target as usize - jump_rel32_size;
-        let hot_patch_area = slice::from_raw_parts(hot_patch as *const u8, jump_rel32_size);
 
-        // Ensure that the hot patch area only contains padding and is
-        // executable
-        if !Self::is_code_padding(hot_patch_area)
-          || !util::is_executable_address(hot_patch_area.as_ptr() as *const _)?
-        {
+        // Ensure that the hot patch area is executable before reading it.
+        if !util::is_executable_address(hot_patch as *const ())? {
+          Err(Error::NoPatchArea)?;
+        }
+
+        let hot_patch_area = slice::from_raw_parts(hot_patch as *const u8, jump_rel32_size);
+        if !Self::is_code_padding(hot_patch_area) {
           Err(Error::NoPatchArea)?;
         }
 
@@ -137,5 +138,30 @@ impl Patcher {
   fn is_code_padding(buffer: &[u8]) -> bool {
     const PADDING: [u8; 3] = [0x00, 0x90, 0xCC];
     buffer.iter().all(|code| PADDING.contains(code))
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use region::Protection;
+
+  #[test]
+  fn hot_patch_area_is_checked_before_reading() -> Result<()> {
+    let page = region::page::size();
+    let memory = region::alloc(page * 2, Protection::READ_WRITE_EXECUTE)?;
+    let base = memory.as_ptr::<u8>() as usize;
+    unsafe {
+      region::protect(base as *const u8, page, Protection::NONE)?;
+      let target = (base + page) as *mut u8;
+      let bytes = slice::from_raw_parts_mut(target, 16);
+      // First instruction is 2 bytes; the next bytes are non-padding so a
+      // rel32 jump does not fit, but a 2-byte prolog allows the hot-patch path.
+      bytes[..5].copy_from_slice(&[0x90, 0x90, 0x01, 0x02, 0x03]);
+      extern "C" fn dummy() {}
+      let result = Patcher::new(target.cast(), dummy as *const (), 2);
+      assert!(matches!(result, Err(Error::NoPatchArea)));
+    }
+    Ok(())
   }
 }
