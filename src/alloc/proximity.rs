@@ -1,149 +1,228 @@
-use std::ops::Range;
-use std::slice;
+use std::ops::{Deref, DerefMut, Range};
 
-use slice_pool::sync::{SliceBox, SlicePool};
+use region::Protection;
 
 use super::search as region_search;
 use crate::error::{Error, Result};
 
-/// Defines the allocation type.
-pub type Allocation = SliceBox<u8>;
+const BLOCK_ALIGN: usize = 16;
 
-/// Shared instance containing all pools
-pub struct ProximityAllocator {
-  pub max_distance: usize,
-  pub pools: Vec<SlicePool<u8>>,
+/// A block allocated from a proximity memory pool.
+pub struct Allocation {
+  address: usize,
+  len: usize,
 }
 
-impl ProximityAllocator {
-  /// Allocates a slice in an eligible memory map.
-  pub fn allocate(&mut self, origin: *const (), size: usize) -> Result<Allocation> {
-    let memory_range = ((origin as usize).saturating_sub(self.max_distance))
-      ..((origin as usize).saturating_add(self.max_distance));
+impl Deref for Allocation {
+  type Target = [u8];
 
-    // Check if an existing pool can handle the allocation request
-    self.allocate_memory(&memory_range, size).or_else(|_| {
-      // ... otherwise allocate a pool within the memory range
-      self.allocate_pool(&memory_range, origin, size).map(|pool| {
-        // Use the newly allocated pool for the request
-        let allocation = pool.alloc(size).unwrap();
-        self.pools.push(pool);
-        allocation
-      })
+  fn deref(&self) -> &Self::Target {
+    unsafe { std::slice::from_raw_parts(self.address as *const u8, self.len) }
+  }
+}
+
+impl DerefMut for Allocation {
+  fn deref_mut(&mut self) -> &mut Self::Target {
+    unsafe { std::slice::from_raw_parts_mut(self.address as *mut u8, self.len) }
+  }
+}
+
+struct Block {
+  offset: usize,
+  len: usize,
+}
+
+struct Pool {
+  memory: region::Allocation,
+  blocks: Vec<Block>,
+  free: Vec<Range<usize>>,
+}
+
+// The pool owns its memory mapping; it may be moved and dropped on any thread.
+unsafe impl Send for Pool {}
+
+impl Pool {
+  fn base(&self) -> usize {
+    self.memory.as_ptr::<u8>() as usize
+  }
+
+  fn contains(&self, address: usize) -> bool {
+    let base = self.base();
+    (base..base + self.memory.len()).contains(&address)
+  }
+
+  fn allocate(&mut self, size: usize) -> Option<Allocation> {
+    let required = align_up(size.max(1), BLOCK_ALIGN)?;
+    let index = self
+      .free
+      .iter()
+      .position(|range| range.end - range.start >= required)?;
+    let range = self.free.remove(index);
+    let offset = range.start;
+    if offset + required < range.end {
+      self.free.push(offset + required..range.end);
+    }
+    self.blocks.push(Block {
+      offset,
+      len: required,
+    });
+    Some(Allocation {
+      address: self.base() + offset,
+      len: size,
     })
   }
 
-  /// Releases the memory pool associated with an allocation.
-  pub fn release(&mut self, value: &Allocation) {
-    // Find the associated memory pool
-    let index = self
-      .pools
-      .iter()
-      .position(|pool| {
-        let lower = pool.as_ptr() as usize;
-        let upper = lower + pool.len();
+  fn release(&mut self, address: usize) -> bool {
+    let offset = match address.checked_sub(self.base()) {
+      Some(offset) => offset,
+      None => return false,
+    };
+    let index = match self.blocks.iter().position(|block| block.offset == offset) {
+      Some(index) => index,
+      None => return false,
+    };
+    let block = self.blocks.swap_remove(index);
+    self.free.push(block.offset..block.offset + block.len);
+    self.free.sort_by_key(|range| range.start);
 
-        // Determine if this is the associated memory pool
-        (lower..upper).contains(&(value.as_ptr() as usize))
-      })
-      .expect("retrieving associated memory pool");
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(self.free.len());
+    for range in self.free.drain(..) {
+      if let Some(last) = merged.last_mut() {
+        if last.end >= range.start {
+          last.end = last.end.max(range.end);
+          continue;
+        }
+      }
+      merged.push(range);
+    }
+    self.free = merged;
+    true
+  }
+}
 
-    // Release the pool if the associated allocation is unique
-    if self.pools[index].len() == 1 {
-      self.pools.remove(index);
+/// Shared instance containing all pools
+pub struct ProximityAllocator {
+  max_distance: usize,
+  pools: Vec<Pool>,
+}
+
+impl ProximityAllocator {
+  /// Creates a new proximity allocator.
+  pub fn new(max_distance: usize) -> Self {
+    ProximityAllocator {
+      max_distance,
+      pools: Vec::new(),
     }
   }
 
-  /// Allocates a chunk using any of the existing pools.
-  fn allocate_memory(&mut self, range: &Range<usize>, size: usize) -> Result<Allocation> {
-    // Returns true if the pool's memory is within the range
-    let is_pool_in_range = |pool: &SlicePool<u8>| {
-      let lower = pool.as_ptr() as usize;
-      let upper = lower + pool.len();
-      range.contains(&lower) && range.contains(&(upper - 1))
-    };
+  /// Allocates a block in an eligible memory map.
+  pub fn allocate(&mut self, origin: *const (), size: usize) -> Result<Allocation> {
+    let origin = origin as usize;
+    let memory_range =
+      origin.saturating_sub(self.max_distance)..origin.saturating_add(self.max_distance);
 
-    // Tries to allocate a slice within any eligible pool
-    self
-      .pools
-      .iter_mut()
-      .filter_map(|pool| {
-        if is_pool_in_range(pool) {
-          pool.alloc(size)
-        } else {
-          None
+    // Check if an existing pool can handle the allocation request
+    for pool in &mut self.pools {
+      let lower = pool.base();
+      let upper = lower + pool.memory.len();
+      if memory_range.contains(&lower) && memory_range.contains(&(upper - 1)) {
+        if let Some(allocation) = pool.allocate(size) {
+          return Ok(allocation);
         }
-      })
-      .next()
-      .ok_or(Error::OutOfMemory)
+      }
+    }
+
+    // Allocate a new pool within the memory range
+    let pool_size = align_up(size.max(1), region::page::size()).ok_or(Error::OutOfMemory)?;
+    let mut pool = Self::allocate_pool(&memory_range, origin as *const (), pool_size)?;
+    let allocation = pool.allocate(size).ok_or(Error::OutOfMemory)?;
+    self.pools.push(pool);
+    Ok(allocation)
+  }
+
+  /// Releases a previously allocated block, freeing its pool when empty.
+  pub fn release(&mut self, value: &Allocation) {
+    if let Some(index) = self
+      .pools
+      .iter()
+      .position(|pool| pool.contains(value.address))
+    {
+      let empty = {
+        let pool = &mut self.pools[index];
+        if !pool.release(value.address) {
+          return;
+        }
+        pool.blocks.is_empty()
+      };
+      if empty {
+        self.pools.remove(index);
+      }
+    }
   }
 
   /// Allocates a new pool close to `origin`.
-  fn allocate_pool(
-    &mut self,
-    range: &Range<usize>,
-    origin: *const (),
-    size: usize,
-  ) -> Result<SlicePool<u8>> {
-    let before = region_search::before(origin, Some(range.clone()));
+  fn allocate_pool(range: &Range<usize>, origin: *const (), pool_size: usize) -> Result<Pool> {
     let after = region_search::after(origin, Some(range.clone()));
+    let before = region_search::before(origin, Some(range.clone()));
 
-    // TODO: Part of the pool can be out of range
-    // Try to allocate after the specified address first (mostly because
-    // macOS cannot allocate memory before the process's address).
-    after
-      .chain(before)
-      .filter_map(|result| match result {
-        Ok(address) => Self::allocate_fixed_pool(address, size).map(Ok),
-        Err(error) => Some(Err(error)),
-      })
-      .next()
-      .unwrap_or(Err(Error::OutOfMemory))
-  }
-
-  /// Tries to allocate fixed memory at the specified address.
-  fn allocate_fixed_pool(address: *const (), size: usize) -> Option<SlicePool<u8>> {
-    // Try to allocate memory at the specified address
-    mmap::MemoryMap::new(
-      size,
-      &[
-        mmap::MapOption::MapReadable,
-        mmap::MapOption::MapWritable,
-        mmap::MapOption::MapExecutable,
-        mmap::MapOption::MapAddr(address as *const _),
-      ],
-    )
-    .ok()
-    .map(SliceableMemoryMap)
-    .map(SlicePool::new)
+    for candidate in after.chain(before) {
+      let address = candidate?;
+      let memory = match region::alloc_at(address, pool_size, Protection::READ_WRITE_EXECUTE) {
+        Ok(memory) => memory,
+        Err(_) => continue,
+      };
+      let len = memory.len();
+      return Ok(Pool {
+        memory,
+        blocks: Vec::new(),
+        free: std::iter::once(0..len).collect(),
+      });
+    }
+    Err(Error::OutOfMemory)
   }
 }
 
-// TODO: Use memmap-rs instead
-/// A wrapper for making a memory map compatible with `SlicePool`.
-struct SliceableMemoryMap(mmap::MemoryMap);
-
-impl SliceableMemoryMap {
-  pub fn as_slice(&self) -> &[u8] {
-    unsafe { slice::from_raw_parts(self.0.data(), self.0.len()) }
-  }
-
-  pub fn as_mut_slice(&mut self) -> &mut [u8] {
-    unsafe { slice::from_raw_parts_mut(self.0.data(), self.0.len()) }
-  }
+fn align_up(value: usize, align: usize) -> Option<usize> {
+  Some(value.checked_add(align - 1)? & !(align - 1))
 }
 
-impl AsRef<[u8]> for SliceableMemoryMap {
-  fn as_ref(&self) -> &[u8] {
-    self.as_slice()
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  extern "C" fn origin_fn() {}
+
+  fn origin() -> *const () {
+    origin_fn as *const ()
+  }
+
+  fn allocator() -> ProximityAllocator {
+    ProximityAllocator::new(0x7fff_ffff)
+  }
+
+  #[test]
+  fn allocations_are_distinct_and_near_origin() -> Result<()> {
+    let mut allocator = allocator();
+    let first = allocator.allocate(origin(), 16)?;
+    let second = allocator.allocate(origin(), 16)?;
+    assert_ne!(first.as_ptr(), second.as_ptr());
+    assert!((first.as_ptr() as usize).abs_diff(origin() as usize) < 0x7fff_ffff);
+    assert!((second.as_ptr() as usize).abs_diff(origin() as usize) < 0x7fff_ffff);
+    Ok(())
+  }
+
+  #[test]
+  fn releasing_the_last_block_frees_the_pool() -> Result<()> {
+    let mut allocator = allocator();
+    let first = allocator.allocate(origin(), 16)?;
+    let second = allocator.allocate(origin(), 16)?;
+    assert_eq!(allocator.pools.len(), 1);
+
+    allocator.release(&first);
+    assert_eq!(allocator.pools.len(), 1);
+
+    allocator.release(&second);
+    assert_eq!(allocator.pools.len(), 0);
+    Ok(())
   }
 }
-
-impl AsMut<[u8]> for SliceableMemoryMap {
-  fn as_mut(&mut self) -> &mut [u8] {
-    self.as_mut_slice()
-  }
-}
-
-unsafe impl Send for SliceableMemoryMap {}
-unsafe impl Sync for SliceableMemoryMap {}

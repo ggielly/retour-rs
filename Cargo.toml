@@ -24,9 +24,7 @@ members = [ "retour-macros" ]
 [dependencies]
 cfg-if = "1.0.5"
 once_cell = "1.21.4"
-mmap = { package = "mmap-fixed-fixed", version = "0.2.0" }
 region = "4.1.2"
-slice-pool = {package = "slice-pool2", version = "0.4.3" }
 retour-macros = { version = "0.4.0-beta.1", path = "retour-macros", optional = true }
 
 [dev-dependencies]

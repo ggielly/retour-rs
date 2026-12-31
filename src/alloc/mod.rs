@@ -12,10 +12,9 @@ pub struct ThreadAllocator(Arc<Mutex<proximity::ProximityAllocator>>);
 impl ThreadAllocator {
   /// Creates a new proximity memory allocator.
   pub fn new(max_distance: usize) -> Self {
-    ThreadAllocator(Arc::new(Mutex::new(proximity::ProximityAllocator {
+    ThreadAllocator(Arc::new(Mutex::new(proximity::ProximityAllocator::new(
       max_distance,
-      pools: Vec::new(),
-    })))
+    ))))
   }
 
   /// Allocates read-, write- & executable memory close to `origin`.
