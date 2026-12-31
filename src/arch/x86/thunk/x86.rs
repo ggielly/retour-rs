@@ -1,4 +1,4 @@
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::pic::{FixedThunk, Thunkable};
 use std::mem;
 
@@ -92,7 +92,7 @@ fn calculate_displacement(
   // This only needs to be checked on x64, since it wraps around on x86.
   #[cfg(target_arch = "x86_64")]
   if !crate::arch::is_within_range(displacement) {
-    return Err(Error::OutOfMemory);
+    return Err(crate::error::Error::OutOfMemory);
   }
 
   Ok(displacement as u32)
