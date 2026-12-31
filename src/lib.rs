@@ -102,6 +102,7 @@
 //! For various injection methods, see the [README in the GitHub repo](https://github.com/ggielly/retour-rs)
 
 // Re-exports
+pub use arch::{allocation_distance, set_allocation_distance, set_retain_pools};
 pub use detours::*;
 pub use error::{Error, Result};
 pub use symbol::resolve_symbol;

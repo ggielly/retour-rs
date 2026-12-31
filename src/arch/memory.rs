@@ -10,6 +10,26 @@ pub fn allocator() -> &'static alloc::ThreadAllocator {
   &POOL
 }
 
+/// Sets the maximum distance between a target and its trampoline or relay.
+///
+/// The default is 2 GiB, the reach of a relative 32-bit jump. Values larger
+/// than 2 GiB are clamped, since a larger range cannot be encoded.
+pub fn set_allocation_distance(distance: usize) {
+  POOL
+    .lock()
+    .set_max_distance(distance.min(arch::meta::DETOUR_RANGE));
+}
+
+/// Returns the current maximum allocation distance.
+pub fn allocation_distance() -> usize {
+  POOL.lock().max_distance()
+}
+
+/// Keeps empty trampoline pools mapped for reuse instead of releasing them.
+pub fn set_retain_pools(retain: bool) {
+  POOL.lock().set_retain_pools(retain);
+}
+
 /// Allocates PIC code at the specified address.
 pub fn allocate_pic(
   pool: &mut alloc::ProximityAllocator,

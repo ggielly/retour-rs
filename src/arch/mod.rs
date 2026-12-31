@@ -40,6 +40,7 @@ cfg_if! {
 mod detour;
 mod memory;
 pub(crate) use self::memory::POOL;
+pub use self::memory::{allocation_distance, set_allocation_distance, set_retain_pools};
 
 /// Returns true if the displacement is within a certain range.
 pub fn is_within_range(displacement: isize) -> bool {

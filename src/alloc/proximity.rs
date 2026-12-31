@@ -103,6 +103,7 @@ impl Pool {
 /// Shared instance containing all pools
 pub struct ProximityAllocator {
   max_distance: usize,
+  retain_pools: bool,
   pools: Vec<Pool>,
 }
 
@@ -111,8 +112,24 @@ impl ProximityAllocator {
   pub fn new(max_distance: usize) -> Self {
     ProximityAllocator {
       max_distance,
+      retain_pools: false,
       pools: Vec::new(),
     }
+  }
+
+  /// Sets the maximum distance between a target and its trampoline or relay.
+  pub fn set_max_distance(&mut self, max_distance: usize) {
+    self.max_distance = max_distance;
+  }
+
+  /// Returns the maximum allocation distance.
+  pub fn max_distance(&self) -> usize {
+    self.max_distance
+  }
+
+  /// Keeps empty pools mapped for reuse instead of releasing them.
+  pub fn set_retain_pools(&mut self, retain: bool) {
+    self.retain_pools = retain;
   }
 
   /// Allocates a block in an eligible memory map.
@@ -154,7 +171,7 @@ impl ProximityAllocator {
         }
         pool.blocks.is_empty()
       };
-      if empty {
+      if empty && !self.retain_pools {
         self.pools.remove(index);
       }
     }
@@ -223,6 +240,33 @@ mod tests {
 
     allocator.release(&second);
     assert_eq!(allocator.pools.len(), 0);
+    Ok(())
+  }
+
+  #[test]
+  fn retaining_pools_keeps_empty_regions_mapped() -> Result<()> {
+    let mut allocator = allocator();
+    allocator.set_retain_pools(true);
+    let block = allocator.allocate(origin(), 16)?;
+    let address = block.as_ptr();
+    allocator.release(&block);
+    assert_eq!(allocator.pools.len(), 1);
+
+    let reused = allocator.allocate(origin(), 16)?;
+    assert_eq!(reused.as_ptr(), address);
+    allocator.release(&reused);
+    Ok(())
+  }
+
+  #[test]
+  fn max_distance_can_be_restricted() -> Result<()> {
+    let mut allocator = ProximityAllocator::new(0x4000_0000);
+    assert_eq!(allocator.max_distance(), 0x4000_0000);
+    allocator.set_max_distance(0x1000_0000);
+    assert_eq!(allocator.max_distance(), 0x1000_0000);
+    let block = allocator.allocate(origin(), 16)?;
+    assert!((block.as_ptr() as usize).abs_diff(origin() as usize) < 0x1000_0000);
+    allocator.release(&block);
     Ok(())
   }
 }

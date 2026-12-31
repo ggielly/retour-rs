@@ -17,7 +17,7 @@ impl ThreadAllocator {
 
   /// Locks the allocator for a batch of operations.
   pub fn lock(&self) -> MutexGuard<'_, ProximityAllocator> {
-    self.0.lock().unwrap()
+    self.0.lock().unwrap_or_else(|error| error.into_inner())
   }
 }
 
