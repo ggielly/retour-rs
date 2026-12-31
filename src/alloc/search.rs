@@ -1,80 +1,130 @@
-use crate::error::{Error, Result};
+use crate::error::Result;
 use std::ops::Range;
 
-/// Returns an iterator for free after the specified address.
+/// Returns an iterator for free addresses after the specified address.
 pub fn after(
   origin: *const (),
   range: Option<Range<usize>>,
 ) -> impl Iterator<Item = Result<*const ()>> {
-  FreeRegionIter::new(origin, range, SearchDirection::After)
+  SearchIter::new(origin, range, SearchDirection::After)
 }
 
-/// Returns an iterator for free before the specified address.
+/// Returns an iterator for free addresses before the specified address.
 pub fn before(
   origin: *const (),
   range: Option<Range<usize>>,
 ) -> impl Iterator<Item = Result<*const ()>> {
-  FreeRegionIter::new(origin, range, SearchDirection::Before)
+  SearchIter::new(origin, range, SearchDirection::Before)
 }
 
 /// Direction for the region search.
+#[derive(Clone, Copy)]
 enum SearchDirection {
   Before,
   After,
 }
 
-/// An iterator searching for free regions.
-struct FreeRegionIter {
-  range: Range<usize>,
-  search: SearchDirection,
-  current: usize,
+/// An iterator over free gap candidates.
+struct SearchIter {
+  gaps: std::vec::IntoIter<Range<usize>>,
+  current: Option<Range<usize>>,
+  step: usize,
+  error: Option<crate::error::Error>,
 }
 
-impl FreeRegionIter {
-  /// Creates a new iterator for free regions.
-  fn new(origin: *const (), range: Option<Range<usize>>, search: SearchDirection) -> Self {
-    FreeRegionIter {
-      range: range.unwrap_or(0..usize::MAX),
-      current: origin as usize,
-      search,
+impl SearchIter {
+  fn new(origin: *const (), range: Option<Range<usize>>, direction: SearchDirection) -> Self {
+    let range = range.unwrap_or(0..usize::MAX);
+    let origin = origin as usize;
+    let mut iter = SearchIter {
+      gaps: Vec::new().into_iter(),
+      current: None,
+      step: if cfg!(windows) {
+        64 * 1024
+      } else {
+        region::page::size()
+      },
+      error: None,
+    };
+    match free_gaps(&range) {
+      Ok(mut gaps) => {
+        match direction {
+          SearchDirection::After => {
+            gaps.retain(|gap| gap.start >= origin);
+            gaps.sort_by_key(|gap| gap.start);
+          },
+          SearchDirection::Before => {
+            gaps.retain(|gap| gap.end <= origin);
+            gaps.sort_by_key(|gap| std::cmp::Reverse(gap.end));
+          },
+        }
+        iter.gaps = gaps.into_iter();
+      },
+      Err(error) => iter.error = Some(error),
     }
+    iter
   }
 }
 
-impl Iterator for FreeRegionIter {
+impl Iterator for SearchIter {
   type Item = Result<*const ()>;
 
-  /// Returns the closest free region for the current address.
   fn next(&mut self) -> Option<Self::Item> {
-    let page_size = region::page::size();
-
-    while self.current > 0 && self.range.contains(&self.current) {
-      match region::query(self.current as *const usize) {
-        Ok(region) => {
-          let range = region.as_range();
-          self.current = match self.search {
-            SearchDirection::Before => range.start.saturating_sub(page_size),
-            SearchDirection::After => range.end,
-          }
-        },
-        Err(error) => {
-          // Check whether the region is free, otherwise return the error
-          let result = Some(match error {
-            region::Error::UnmappedRegion => Ok(self.current as *const _),
-            inner => Err(Error::RegionFailure(inner)),
-          });
-
-          // Adjust the offset for repeated calls.
-          self.current = match self.search {
-            SearchDirection::Before => self.current.saturating_sub(page_size),
-            SearchDirection::After => self.current + page_size,
-          };
-
-          return result;
-        },
-      }
+    if let Some(error) = self.error.take() {
+      return Some(Err(error));
     }
-
-    None
+    loop {
+      if let Some(range) = &mut self.current {
+        let candidate = align_up(range.start, self.step)?;
+        if candidate < range.end {
+          range.start = candidate + self.step;
+          if candidate != 0 {
+            return Some(Ok(candidate as *const ()));
+          }
+          continue;
+        }
+        self.current = None;
+      }
+      self.current = self.gaps.next();
+      self.current.as_ref()?;
+    }
   }
+}
+
+fn align_up(value: usize, align: usize) -> Option<usize> {
+  Some(value.checked_add(align - 1)? & !(align - 1))
+}
+
+/// Computes the unmapped gaps inside a range from one snapshot of the
+/// process's mapped regions.
+fn free_gaps(range: &Range<usize>) -> Result<Vec<Range<usize>>> {
+  if range.start >= range.end {
+    return Ok(Vec::new());
+  }
+  let regions = region::query_range(range.start as *const u8, range.end - range.start)?;
+  let mut mapped = Vec::new();
+  for region in regions {
+    mapped.push(region?.as_range());
+  }
+
+  let mut gaps = Vec::new();
+  let mut cursor = range.start;
+  for region in mapped {
+    let start = region.start.max(range.start);
+    let end = region.end.min(range.end);
+    if end <= cursor {
+      continue;
+    }
+    if start > cursor {
+      gaps.push(cursor..start);
+    }
+    cursor = cursor.max(end);
+    if cursor >= range.end {
+      break;
+    }
+  }
+  if cursor < range.end {
+    gaps.push(cursor..range.end);
+  }
+  Ok(gaps)
 }
