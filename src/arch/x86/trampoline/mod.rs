@@ -3,6 +3,7 @@ pub use self::disasm::follow_entry_jumps;
 use crate::arch::x86::thunk;
 use crate::error::{Error, Result};
 use crate::pic;
+use crate::util;
 use iced_x86::{Decoder, DecoderOptions, Instruction};
 use std::{mem, slice};
 
@@ -238,6 +239,17 @@ impl Builder {
     destination_address_abs: usize,
   ) -> Result<Box<dyn pic::Thunkable>> {
     if instruction.is_call() {
+      // `call next` is used to push the current address (call/pop idiom).
+      // The return address must stay the original one, not the trampoline's.
+      if destination_address_abs == instruction.next_ip() as usize {
+        return Ok(call_next_thunk(instruction.next_ip() as usize));
+      }
+      // Functions such as __x86.get_pc_thunk.* read the return address
+      // pushed by the call. Relocating the call would give them the
+      // trampoline's address instead, so refuse rather than silently break.
+      if reads_return_address(destination_address_abs)? {
+        return Err(Error::UnsupportedInstruction);
+      }
       // Calls are not an issue since they return to the original address
       return Ok(thunk::call(destination_address_abs));
     }
@@ -286,6 +298,44 @@ impl Builder {
   }
 }
 
+/// Pushes the original address on the stack, emulating `call next`.
+fn call_next_thunk(next_ip: usize) -> Box<dyn pic::Thunkable> {
+  let mut bytes = Vec::new();
+  if cfg!(target_arch = "x86") || next_ip <= i32::MAX as usize {
+    // push imm32 (sign extends to 64 bits on x64).
+    bytes.push(0x68);
+    bytes.extend_from_slice(&(next_ip as u32).to_le_bytes());
+  } else {
+    // push rax; mov rax, imm64; xchg [rsp], rax
+    bytes.push(0x50);
+    bytes.extend_from_slice(&[0x48, 0xB8]);
+    bytes.extend_from_slice(&(next_ip as u64).to_le_bytes());
+    bytes.extend_from_slice(&[0x48, 0x87, 0x04, 0x24]);
+  }
+  Box::new(bytes)
+}
+
+/// Returns true for the common functions that read their return address:
+/// `pop reg; ret` and `mov reg, [rsp]; ret` (i.e. __x86.get_pc_thunk.*).
+unsafe fn reads_return_address(address: usize) -> Result<bool> {
+  let read = |offset: usize| util::read_unaligned((address + offset) as *const u8);
+  let mut offset = 0;
+  if cfg!(target_arch = "x86_64") && (0x40..=0x4F).contains(&read(0)?) {
+    offset = 1;
+  }
+  match read(offset)? {
+    0x58..=0x5F => Ok(read(offset + 1)? == 0xC3),
+    0x8B => {
+      let modrm = read(offset + 1)?;
+      if (modrm & 0xC7) != 0x04 {
+        return Ok(false);
+      }
+      Ok(read(offset + 2)? == 0x24 && read(offset + 3)? == 0xC3)
+    }
+    _ => Ok(false),
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -323,6 +373,33 @@ mod tests {
       let hook = crate::RawDetour::new(target.cast(), dummy as *const ()).unwrap();
       let original: extern "C" fn() -> i32 = std::mem::transmute(hook.trampoline());
       assert_eq!(original(), 1);
+    });
+  }
+
+  #[test]
+  fn call_next_pushes_original_return_address() {
+    // call $+5; pop rax/eax; ret
+    let bytes = [0xE8, 0x00, 0x00, 0x00, 0x00, 0x58, 0xC3];
+    extern "C" fn dummy() -> usize {
+      0
+    }
+    with_code(&bytes, |target| unsafe {
+      let hook = crate::RawDetour::new(target.cast(), dummy as *const ()).unwrap();
+      let original: extern "C" fn() -> usize = std::mem::transmute(hook.trampoline());
+      assert_eq!(original(), target as usize + 5);
+    });
+  }
+
+  #[test]
+  fn rejects_calls_to_return_address_readers() {
+    let mut bytes = vec![0x90u8; 64];
+    // call +0x20 (to offset 32): call rel32 = 32 - 5 = 27
+    bytes[0..5].copy_from_slice(&[0xE8, 0x1B, 0x00, 0x00, 0x00]);
+    // mov eax, [esp]; ret (__x86.get_pc_thunk.*)
+    bytes[32..36].copy_from_slice(&[0x8B, 0x04, 0x24, 0xC3]);
+    with_code(&bytes, |target| unsafe {
+      let result = Trampoline::new(target.cast(), 5);
+      assert!(matches!(result, Err(Error::UnsupportedInstruction)));
     });
   }
 
