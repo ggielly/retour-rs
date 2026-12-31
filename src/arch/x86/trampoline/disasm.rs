@@ -44,7 +44,7 @@ impl InstructionExt for Instruction {
   /// Returns true if this instruction any type of a loop.
   fn is_loop(&self) -> bool {
     use Mnemonic::*;
-    matches!(self.mnemonic(), Loop | Loope | Loopne | Jecxz | Jcxz)
+    matches!(self.mnemonic(), Loop | Loope | Loopne | Jecxz | Jcxz | Jrcxz)
   }
 
   /// Returns true if this instruction is an unconditional jump.

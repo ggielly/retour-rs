@@ -282,3 +282,28 @@ impl Builder {
       .is_some_and(|offset| instruction.ip() < offset as u64)
   }
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::error::Error;
+  use region::Protection;
+  use std::slice;
+
+  fn with_code(bytes: &[u8], f: impl FnOnce(*const u8)) {
+    let mut allocation = region::alloc(64, Protection::READ_WRITE_EXECUTE).unwrap();
+    unsafe {
+      let memory = slice::from_raw_parts_mut(allocation.as_mut_ptr::<u8>(), 64);
+      memory[..bytes.len()].copy_from_slice(bytes);
+      f(memory.as_ptr());
+    }
+  }
+
+  #[test]
+  fn rejects_external_jrcxz() {
+    with_code(&[0xE3, 0x20], |target| unsafe {
+      let result = Trampoline::new(target.cast(), 5);
+      assert!(matches!(result, Err(Error::UnsupportedInstruction)));
+    });
+  }
+}
