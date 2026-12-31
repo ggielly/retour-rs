@@ -221,6 +221,10 @@ impl<T: Function> StaticDetour<T> {
     )
   }
 
+  pub(crate) fn inner(&self) -> Option<&GenericDetour<T>> {
+    unsafe { self.detour.load(Ordering::SeqCst).as_ref() }
+  }
+
   /// Returns a transient reference to the active detour.
   #[doc(hidden)]
   pub fn __detour(&self) -> &T::Closure {

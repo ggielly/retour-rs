@@ -28,6 +28,8 @@ pub enum Error {
   UnsupportedInstruction,
   /// The target bytes were modified by another detour.
   TargetModified,
+  /// A thread could not be suspended, resumed, or relocated safely.
+  ThreadOperationFailed,
   /// A memory operation failed.
   RegionFailure(region::Error),
 }
@@ -54,6 +56,9 @@ impl fmt::Display for Error {
       Error::OutOfMemory => write!(f, "Cannot allocate memory"),
       Error::UnsupportedInstruction => write!(f, "Address contains an unsupported instruction"),
       Error::TargetModified => write!(f, "Target has been modified by another detour"),
+      Error::ThreadOperationFailed => {
+        write!(f, "Failed to suspend, resume, or relocate a thread")
+      },
       Error::RegionFailure(ref error) => write!(f, "{}", error),
     }
   }

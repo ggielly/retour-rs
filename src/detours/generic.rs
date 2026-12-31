@@ -121,6 +121,10 @@ impl<T: Function> GenericDetour<T> {
   pub fn trampoline(&self) -> &() {
     self.detour.trampoline()
   }
+
+  pub(crate) fn inner(&self) -> &Detour {
+    &self.detour
+  }
 }
 
 unsafe impl<T: Function> Send for GenericDetour<T> {}

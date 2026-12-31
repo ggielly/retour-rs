@@ -24,6 +24,7 @@ mod disasm;
 pub struct Trampoline {
   emitter: pic::CodeEmitter,
   prolog_size: usize,
+  mappings: Vec<crate::arch::InstructionMapping>,
 }
 
 impl Trampoline {
@@ -40,6 +41,11 @@ impl Trampoline {
   /// Returns the size of the prolog (i.e the amount of disassembled bytes).
   pub fn prolog_size(&self) -> usize {
     self.prolog_size
+  }
+
+  /// Returns the mapping from original prologue offsets to trampoline offsets.
+  pub fn mappings(&self) -> &[crate::arch::InstructionMapping] {
+    &self.mappings
   }
 }
 
@@ -105,11 +111,14 @@ impl Builder {
       self.target as u64,
       DecoderOptions::NONE,
     );
+    let mut mappings = Vec::new();
     while decoder.can_decode() {
       let instruction = decoder.decode();
       if instruction.is_invalid() {
         break;
       }
+      let original_offset = self.total_bytes_disassembled;
+      let trampoline_offset = emitter.len();
       self.total_bytes_disassembled += instruction.len();
       let instr_offset = instruction.ip() as usize - (self.target as usize);
       let instruction_bytes = &slice[instr_offset..instr_offset + instruction.len()];
@@ -124,6 +133,12 @@ impl Builder {
       if self.is_instruction_in_branch(&instruction) && instruction.len() != thunk.len() {
         Err(Error::UnsupportedInstruction)?;
       } else {
+        mappings.push(crate::arch::InstructionMapping {
+          original_offset,
+          trampoline_offset,
+          len: instruction.len(),
+          is_call: instruction.is_call(),
+        });
         emitter.add_thunk(thunk);
       }
 
@@ -146,6 +161,7 @@ impl Builder {
     Ok(Trampoline {
       prolog_size: self.total_bytes_disassembled,
       emitter,
+      mappings,
     })
   }
 

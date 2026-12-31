@@ -14,6 +14,23 @@ pub struct Detour {
   trampoline: Option<alloc::ExecutableMemory>,
   patcher: UnsafeCell<arch::Patcher>,
   enabled: AtomicBool,
+  pinned: AtomicBool,
+  target: usize,
+  mappings: Vec<arch::InstructionMapping>,
+}
+
+/// Precomputed state needed to toggle a detour in a transaction without
+/// allocating while other threads are suspended.
+pub(crate) struct PreparedToggle {
+  pub enabled: bool,
+  pub target: usize,
+  pub area_ptr: *mut u8,
+  pub area_len: usize,
+  pub overwrite_len: usize,
+  pub expected: Vec<u8>,
+  pub replacement: Vec<u8>,
+  pub trampoline_base: usize,
+  pub mappings: Vec<arch::InstructionMapping>,
 }
 
 impl Detour {
@@ -37,6 +54,7 @@ impl Detour {
     // Create a trampoline generator for the target function
     let margin = arch::meta::prolog_margin(target);
     let trampoline = arch::Trampoline::new(target, margin)?;
+    let mappings = trampoline.mappings().to_vec();
 
     // A relay is used in case a normal branch cannot reach the destination
     let relay = if let Some(emitter) = arch::meta::relay_builder(target, detour)? {
@@ -78,8 +96,66 @@ impl Detour {
       patcher: UnsafeCell::new(patcher),
       trampoline: Some(alloc::ExecutableMemory::new(allocator, trampoline)),
       enabled: AtomicBool::default(),
+      pinned: AtomicBool::default(),
+      target: target as usize,
+      mappings,
       relay: relay.map(|relay| alloc::ExecutableMemory::new(allocator, relay)),
     })
+  }
+
+  /// Returns the trampoline base address.
+  fn trampoline_base(&self) -> usize {
+    self
+      .trampoline
+      .as_ref()
+      .map(|trampoline| trampoline.as_ptr() as usize)
+      .unwrap_or(0)
+  }
+
+  /// Validates and captures everything needed to toggle this detour later
+  /// without allocating while threads are suspended.
+  pub(crate) fn prepare_toggle(&self, enabled: bool) -> Result<PreparedToggle> {
+    let patcher = unsafe { &*self.patcher.get() };
+    let area = patcher.area();
+    let (expected, replacement) = if enabled {
+      (patcher.original_prolog(), patcher.detour_prolog())
+    } else {
+      (patcher.detour_prolog(), patcher.original_prolog())
+    };
+    if area != expected {
+      return Err(Error::TargetModified);
+    }
+
+    let overwrite_len = patcher.overwrite_len();
+    if enabled {
+      for mapping in &self.mappings {
+        if mapping.is_call && mapping.original_offset + mapping.len < overwrite_len {
+          // Returning into the middle of the patched bytes cannot be made safe.
+          return Err(Error::UnsupportedInstruction);
+        }
+      }
+    }
+
+    Ok(PreparedToggle {
+      enabled,
+      target: self.target,
+      area_ptr: area.as_ptr() as *mut u8,
+      area_len: area.len(),
+      overwrite_len,
+      expected: expected.to_vec(),
+      replacement: replacement.to_vec(),
+      trampoline_base: self.trampoline_base(),
+      mappings: self.mappings.clone(),
+    })
+  }
+
+  /// Marks a prepared toggle as committed. Must be called after the patch
+  /// bytes have been written.
+  pub(crate) unsafe fn commit_toggle(&self, enabled: bool) {
+    if enabled {
+      self.pinned.store(true, Ordering::SeqCst);
+    }
+    self.enabled.store(enabled, Ordering::SeqCst);
   }
 
   /// Enables the detour.
@@ -138,6 +214,9 @@ impl Detour {
 
     // Copy either the detour or the original bytes of the function
     (*self.patcher.get()).toggle(enabled)?;
+    if enabled {
+      self.pinned.store(true, Ordering::SeqCst);
+    }
     self.enabled.store(enabled, Ordering::SeqCst);
     Ok(())
   }
@@ -146,10 +225,11 @@ impl Detour {
 impl Drop for Detour {
   /// Disables the detour, if enabled.
   fn drop(&mut self) {
-    if unsafe { self.disable() }.is_err() {
-      // The target was modified (or could not be restored), so a trampoline
-      // or relay may still be reachable from it. Leak them instead of freeing
-      // memory that might still be executed.
+    let restored = unsafe { self.disable() }.is_ok();
+    if !restored || self.pinned.load(Ordering::SeqCst) {
+      // A thread may still be inside (or may return to) the trampoline, and
+      // a failed restore may leave the relay reachable. Leak them rather
+      // than freeing memory that might still be executed.
       if let Some(relay) = self.relay.take() {
         std::mem::forget(relay);
       }

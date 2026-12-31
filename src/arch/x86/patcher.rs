@@ -6,6 +6,7 @@ use std::{mem, slice};
 pub struct Patcher {
   patch_area: *mut u8,
   patch_len: usize,
+  overwrite_len: usize,
   original_prolog: Vec<u8>,
   detour_prolog: Vec<u8>,
 }
@@ -20,7 +21,7 @@ impl Patcher {
   /// * `prolog_size` - The available inline space for the hook.
   pub unsafe fn new(target: *const (), detour: *const (), prolog_size: usize) -> Result<Patcher> {
     // Calculate the patch area (i.e if a short or long jump should be used)
-    let (patch_area, patch_len) = Self::patch_area(target, prolog_size)?;
+    let (patch_area, patch_len, overwrite_len) = Self::patch_area(target, prolog_size)?;
     let emitter = Self::hook_template(detour, patch_len);
     let original_prolog = slice::from_raw_parts(patch_area, patch_len).to_vec();
 
@@ -29,12 +30,28 @@ impl Patcher {
       original_prolog,
       patch_area,
       patch_len,
+      overwrite_len,
     })
   }
 
   /// Returns the target's patch area.
   pub fn area(&self) -> &[u8] {
     unsafe { slice::from_raw_parts(self.patch_area, self.patch_len) }
+  }
+
+  /// Returns the original bytes of the patch area.
+  pub fn original_prolog(&self) -> &[u8] {
+    &self.original_prolog
+  }
+
+  /// Returns the bytes written when the detour is enabled.
+  pub fn detour_prolog(&self) -> &[u8] {
+    &self.detour_prolog
+  }
+
+  /// Returns the number of bytes overwritten at the target entry.
+  pub fn overwrite_len(&self) -> usize {
+    self.overwrite_len
   }
 
   /// Either patches or unpatches the function.
@@ -58,7 +75,7 @@ impl Patcher {
 
   /// Returns the patch area for a function, consisting of a long jump and
   /// possibly a short jump.
-  unsafe fn patch_area(target: *const (), prolog_size: usize) -> Result<(*mut u8, usize)> {
+  unsafe fn patch_area(target: *const (), prolog_size: usize) -> Result<(*mut u8, usize, usize)> {
     let jump_rel08_size = mem::size_of::<thunk::x86::JumpShort>();
     let jump_rel32_size = mem::size_of::<thunk::x86::JumpRel>();
 
@@ -82,13 +99,13 @@ impl Patcher {
 
         // The range is from the start of the hot patch to the end of the jump
         let patch_size = jump_rel32_size + jump_rel08_size;
-        Ok((hot_patch as *mut u8, patch_size))
+        Ok((hot_patch as *mut u8, patch_size, jump_rel08_size))
       } else {
         Err(Error::NoPatchArea)
       }
     } else {
       // The range is from the start of the function to the end of the jump
-      Ok((target as *mut u8, jump_rel32_size))
+      Ok((target as *mut u8, jump_rel32_size, jump_rel32_size))
     }
   }
 

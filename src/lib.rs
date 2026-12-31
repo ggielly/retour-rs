@@ -104,6 +104,7 @@
 // Re-exports
 pub use detours::*;
 pub use error::{Error, Result};
+pub use transaction::{Transaction, Transactional};
 extern crate self as retour;
 #[cfg(feature = "static-detour")]
 /// A macro for defining static, type-safe detours.
@@ -147,6 +148,7 @@ mod detours;
 mod error;
 mod pic;
 mod traits;
+mod transaction;
 mod util;
 
 #[cfg(test)]

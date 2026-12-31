@@ -64,6 +64,15 @@ crate-type = ["cdylib"]
 name = "printf_detour"
 required-features = ["static-detour", "c-variadic"]
 
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101", features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Kernel",
+  "Win32_System_Threading",
+] }
+
 [target."cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))".dependencies.iced-x86]
 version = "1.23"
 default-features = false

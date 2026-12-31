@@ -109,4 +109,8 @@ impl RawDetour {
   pub fn trampoline(&self) -> &() {
     self.0.trampoline()
   }
+
+  pub(crate) fn inner(&self) -> &Detour {
+    &self.0
+  }
 }

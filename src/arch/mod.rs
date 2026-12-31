@@ -12,6 +12,16 @@
 /// - A `Trampoline`, generates a callable address to the target.
 /// - A `follow_entry_jumps` function, resolves existing entry detours.
 pub use self::detour::Detour;
+pub(crate) use self::detour::PreparedToggle;
+
+/// Maps an original prologue instruction offset to its trampoline offset.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InstructionMapping {
+  pub original_offset: usize,
+  pub trampoline_offset: usize,
+  pub len: usize,
+  pub is_call: bool,
+}
 
 use cfg_if::cfg_if;
 
@@ -28,6 +38,7 @@ cfg_if! {
 
 mod detour;
 mod memory;
+pub(crate) use self::memory::POOL;
 
 /// Returns true if the displacement is within a certain range.
 pub fn is_within_range(displacement: isize) -> bool {
