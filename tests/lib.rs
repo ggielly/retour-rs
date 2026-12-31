@@ -501,8 +501,57 @@ mod unwind_abi_x86 {
   unwind_abi_test!(cdecl_unwind, "cdecl-unwind");
   unwind_abi_test!(stdcall_unwind, "stdcall-unwind");
   unwind_abi_test!(fastcall_unwind, "fastcall-unwind");
+  unwind_abi_test!(system_unwind, "system-unwind");
   #[cfg(feature = "thiscall-abi")]
   unwind_abi_test!(thiscall_unwind, "thiscall-unwind");
+}
+
+#[cfg(target_arch = "x86_64")]
+mod x86_64_abi {
+  use super::*;
+  use retour::GenericDetour;
+
+  macro_rules! unwind_abi_test {
+    ($name:ident, $abi:literal) => {
+      mod $name {
+        use super::*;
+
+        type FnAbi = extern $abi fn(i32, i32) -> i32;
+
+        #[inline(never)]
+        extern $abi fn add(x: i32, y: i32) -> i32 {
+          unsafe { std::ptr::read_volatile(&x as *const i32) + y }
+        }
+
+        #[inline(never)]
+        extern $abi fn sub(x: i32, y: i32) -> i32 {
+          unsafe { std::ptr::read_volatile(&x as *const i32) - y }
+        }
+
+        #[test]
+        fn test() -> Result<()> {
+          unsafe {
+            let hook = GenericDetour::<FnAbi>::new(add, sub)
+              .expect("target or source is not usable for detouring");
+            assert_eq!(add(10, 5), 15);
+            hook.enable()?;
+            assert_eq!(add(10, 5), 5);
+            hook.disable()?;
+            assert_eq!(add(10, 5), 15);
+          }
+          Ok(())
+        }
+      }
+    };
+  }
+
+  unwind_abi_test!(sysv64_abi, "sysv64");
+  #[cfg(feature = "unwind-abis")]
+  unwind_abi_test!(system_unwind, "system-unwind");
+  #[cfg(feature = "unwind-abis")]
+  unwind_abi_test!(win64_unwind, "win64-unwind");
+  #[cfg(feature = "unwind-abis")]
+  unwind_abi_test!(sysv64_unwind, "sysv64-unwind");
 }
 
 #[cfg(feature = "c-variadic")]

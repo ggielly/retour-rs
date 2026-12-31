@@ -48,15 +48,18 @@ fn impl_hookable() {
     abis.push("thiscall");
   }
   if is_x86_64 {
-    abis.push("win64");
+    abis.extend(["win64", "sysv64"]);
   }
   if unwind {
-    abis.push("C-unwind");
+    abis.extend(["C-unwind", "system-unwind"]);
     if is_x86 {
       abis.extend(["cdecl-unwind", "fastcall-unwind", "stdcall-unwind"]);
     }
     if thiscall && is_x86 {
       abis.push("thiscall-unwind");
+    }
+    if is_x86_64 {
+      abis.extend(["win64-unwind", "sysv64-unwind"]);
     }
   }
 
@@ -182,7 +185,8 @@ fn impl_hookable() {
     .collect::<Vec<_>>()
     .join("\n");
   let source = format!(
-    "mod impl_hookable {{\n#![allow(clippy::type_complexity, clippy::too_many_arguments)]\nuse \
+    "mod impl_hookable {{\n#![allow(clippy::type_complexity, \
+     clippy::too_many_arguments)]\n#![allow(clippy::incompatible_msrv)]\nuse \
      crate::*;\n{body}\n}}\n"
   );
 

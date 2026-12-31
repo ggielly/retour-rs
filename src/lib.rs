@@ -52,7 +52,8 @@
 //!   ABI.
 //! - **unwind-abis**: Adds support for the `*-unwind` ABI variants (e.g.
 //!   `extern "C-unwind"`).
-//! - **c-variadic**: Required for hooking C variadic functions (e.g. `printf`). *Requires 1.99.0 or greater*
+//! - **c-variadic**: Required for hooking C variadic functions (e.g. `printf`).
+//!   *Requires 1.99.0 or greater*
 //! - **28-args**: Allows for detouring functions up to 28 arguments (default is
 //!   14)
 //! - **42-args**: Allows for detouring functions up to 42 arguments
