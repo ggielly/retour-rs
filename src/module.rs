@@ -27,9 +27,22 @@ pub struct ExportInfo {
   pub address: Option<*const ()>,
 }
 
+/// Information about an imported symbol.
+#[derive(Clone, Debug)]
+pub struct ImportInfo {
+  /// Importing module's dependency name.
+  pub module: String,
+  /// Imported symbol name, empty when imported by ordinal.
+  pub name: String,
+  /// Imported ordinal, when imported by ordinal.
+  pub ordinal: Option<u16>,
+  /// Current value of the import thunk, if resolved.
+  pub address: Option<*const ()>,
+}
+
 #[cfg(windows)]
 mod imp {
-  use super::{ExportInfo, ModuleInfo};
+  use super::{ExportInfo, ImportInfo, ModuleInfo};
   use crate::error::{Error, Result};
   use std::ffi::{c_void, CStr};
   use std::{mem, ptr};
@@ -182,11 +195,104 @@ mod imp {
       Ok(exports)
     }
   }
+
+  pub fn enumerate_imports(module: &str) -> Result<Vec<ImportInfo>> {
+    let handle = module_handle(module)?;
+    let base = handle as *const u8;
+    unsafe {
+      let pe = read_u32(base, 0x3c) as usize;
+      if read_u32(base, pe) != 0x0000_4550 {
+        return Err(Error::ModuleNotFound);
+      }
+      let optional = pe + 24;
+      let magic = read_u16(base, optional) as u32;
+      let data_directory = match magic {
+        0x10b => optional + 96,
+        0x20b => optional + 112,
+        _ => return Err(Error::ModuleNotFound),
+      };
+      let is_64 = magic == 0x20b;
+      let import_rva = read_u32(base, data_directory + 8) as usize;
+      if import_rva == 0 {
+        return Ok(Vec::new());
+      }
+
+      let mut imports = Vec::new();
+      let mut descriptor = base.add(import_rva);
+      loop {
+        let original_thunk = read_u32(descriptor, 0) as usize;
+        let name_rva = read_u32(descriptor, 12) as usize;
+        let first_thunk = read_u32(descriptor, 16) as usize;
+        if original_thunk == 0 && name_rva == 0 && first_thunk == 0 {
+          break;
+        }
+        let dependency = CStr::from_ptr(base.add(name_rva) as *const i8)
+          .to_string_lossy()
+          .into_owned();
+        let lookup = if original_thunk != 0 {
+          original_thunk
+        } else {
+          first_thunk
+        };
+        let entry_size = if is_64 { 8 } else { 4 };
+        let ordinal_flag = if is_64 {
+          0x8000_0000_0000_0000u64
+        } else {
+          0x8000_0000u64
+        };
+
+        let mut index = 0usize;
+        loop {
+          let offset = lookup + index * entry_size;
+          let entry = if is_64 {
+            ptr::read_unaligned(base.add(offset) as *const u64)
+          } else {
+            read_u32(base, offset) as u64
+          };
+          if entry == 0 {
+            break;
+          }
+          let (name, ordinal) = if entry & ordinal_flag != 0 {
+            (String::new(), Some((entry & 0xffff) as u16))
+          } else {
+            let import = base.add(entry as usize);
+            let name = CStr::from_ptr(import.add(2) as *const i8)
+              .to_string_lossy()
+              .into_owned();
+            (name, None)
+          };
+          let address = if first_thunk != 0 {
+            let slot = base.add(first_thunk + index * entry_size);
+            if is_64 {
+              ptr::read_unaligned(slot as *const u64) as *const ()
+            } else {
+              read_u32(slot, 0) as *const ()
+            }
+          } else {
+            ptr::null()
+          };
+          imports.push(ImportInfo {
+            module: dependency.clone(),
+            name,
+            ordinal,
+            address: if address.is_null() {
+              None
+            } else {
+              Some(address)
+            },
+          });
+          index += 1;
+        }
+        descriptor = descriptor.add(20);
+      }
+      Ok(imports)
+    }
+  }
 }
 
 #[cfg(not(windows))]
 mod imp {
-  use super::{ExportInfo, ModuleInfo};
+  use super::{ExportInfo, ImportInfo, ModuleInfo};
   use crate::error::{Error, Result};
 
   // shortcut: PE module introspection is only implemented on Windows.
@@ -201,6 +307,10 @@ mod imp {
   pub fn enumerate_exports(_module: &str) -> Result<Vec<ExportInfo>> {
     Err(Error::ModuleNotFound)
   }
+
+  pub fn enumerate_imports(_module: &str) -> Result<Vec<ImportInfo>> {
+    Err(Error::ModuleNotFound)
+  }
 }
 
-pub use imp::{enumerate_exports, enumerate_modules, find_module};
+pub use imp::{enumerate_exports, enumerate_imports, enumerate_modules, find_module};

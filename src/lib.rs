@@ -105,7 +105,10 @@
 pub use arch::{allocation_distance, set_allocation_distance, set_retain_pools};
 pub use detours::*;
 pub use error::{Error, Result};
-pub use module::{enumerate_exports, enumerate_modules, find_module, ExportInfo, ModuleInfo};
+pub use module::{
+  enumerate_exports, enumerate_imports, enumerate_modules, find_module, ExportInfo, ImportInfo,
+  ModuleInfo,
+};
 pub use symbol::{code_from_pointer, resolve_symbol};
 pub use transaction::{
   disable_all, disable_all_with_id, enable_all, enable_all_with_id, Transaction, Transactional,

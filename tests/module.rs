@@ -41,9 +41,32 @@ fn enumerates_kernel32_exports() -> retour::Result<()> {
 }
 
 #[test]
+fn enumerates_kernel32_imports() -> retour::Result<()> {
+  let imports = retour::enumerate_imports("kernel32.dll")?;
+  assert!(!imports.is_empty());
+  assert!(imports.iter().all(|import| !import.module.is_empty()));
+  assert!(imports.iter().any(|import| !import.name.is_empty()));
+  assert!(imports.iter().any(|import| import.address.is_some()));
+  let resolved = imports
+    .iter()
+    .find(|import| !import.name.is_empty() && import.address.is_some())
+    .expect("resolved named import");
+  assert!(!resolved.module.is_empty());
+  Ok(())
+}
+
+#[test]
 fn reports_missing_module_for_exports() {
   assert!(matches!(
     enumerate_exports("definitely_missing_module_12345.dll"),
+    Err(retour::Error::ModuleNotFound)
+  ));
+}
+
+#[test]
+fn reports_missing_module_for_imports() {
+  assert!(matches!(
+    retour::enumerate_imports("definitely_missing_module_12345.dll"),
     Err(retour::Error::ModuleNotFound)
   ));
 }
