@@ -109,6 +109,7 @@ pub use module::{
   enumerate_exports, enumerate_imports, enumerate_modules, find_module, ExportInfo, ImportInfo,
   ModuleInfo,
 };
+pub mod c_api;
 pub use symbol::{code_from_pointer, resolve_symbol};
 pub use transaction::{
   disable_all, disable_all_with_id, enable_all, enable_all_with_id, Transaction, Transactional,
